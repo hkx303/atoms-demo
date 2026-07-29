@@ -1,14 +1,39 @@
-# vinext-starter
+# Atoms-Demo
 
-A clean full-stack starter running on
-[vinext](https://github.com/cloudflare/vinext), with optional Cloudflare D1 and
-Drizzle support.
+Atoms-Demo 是一个可运行的 AI 应用工厂原型。用户输入应用想法后，系统以智能体工作流的形式完成需求理解、界面规划、代码生成、运行预览和结果保存，并在页面中展示生成应用的可交互预览。
 
-## Prerequisites
+## 实现思路
 
-- Node.js `>=22.13.0`
+- 核心目标是复刻 Atoms 类产品的外显体验：自然语言输入、Agent 执行过程、Live Preview、历史保存和持续迭代。
+- 生成能力采用模拟 Agent + 确定性模板，而不是直接接入真实 LLM。这样可以保证面试现场和线上 Demo 稳定可用，不依赖 API Key 或外部模型状态。
+- 数据持久化使用 D1，保存 workspace、生成记录、prompt、模板类型、版本关系和时间戳。
+- 前端使用单页工作台结构：左侧历史、中间生成器、右侧预览，减少页面跳转，保证主流程清晰。
 
-## Quick Start
+## 已完成能力
+
+- 轻量注册/初始化：输入昵称和邮箱创建 workspace。
+- 智能体生成流程：展示需求理解、规划界面、生成代码、运行预览和保存结果。
+- 可视化应用预览：根据 prompt 自动选择 dashboard、landing、workflow、CRM 或 metrics 模板。
+- 数据持久化：生成结果写入 D1，刷新后可恢复当前 workspace 并读取历史。
+- 历史管理：可重新打开、重命名和删除生成记录。
+- 延展能力：支持 Remix，在已有应用基础上继续生成新版本，并保留版本关系。
+- 响应式体验：桌面端三栏工作台，窄屏自动堆叠。
+
+## 关键取舍
+
+- 没有做完整账号密码登录，采用轻量 workspace 流程覆盖初始化/注册要求。
+- 没有接真实 OpenAI API，优先保证 Demo 可测试、稳定、无密钥依赖。
+- 没有做真实代码沙箱执行，预览由受控模板渲染，避免在线执行任意代码带来的安全和部署复杂度。
+
+## 后续扩展优先级
+
+1. 接入真实模型：用 OpenAI API 生成应用规格和组件树，保留当前模板作为 fallback。
+2. 引入代码产物视图：展示生成的组件结构、样式和数据 schema。
+3. 增加部署按钮：将单个生成应用导出为独立 URL。
+4. 完善认证和团队协作：支持成员、权限和项目共享。
+5. 支持 GitHub Sync：把生成应用保存为可审阅的源码提交。
+
+## 本地运行
 
 ```bash
 npm install
@@ -16,83 +41,6 @@ npm run dev
 npm run build
 ```
 
-This starter does not use `wrangler.jsonc`.
+## 数据库
 
-## Included Shape
-
-- edit site code under `app/`
-- `.openai/hosting.json` declares optional Sites D1 and R2 bindings
-- `vite.config.ts` simulates declared bindings for local development
-- `db/schema.ts` starts intentionally empty
-- `examples/d1/` contains an optional D1 example surface
-- `drizzle.config.ts` supports local migration generation when needed
-
-## Workspace Auth Headers
-
-OpenAI workspace sites can read the current user's email from
-`oai-authenticated-user-email`.
-
-SIWC-authenticated workspace sites may also receive
-`oai-authenticated-user-full-name` when the user's SIWC profile has a non-empty
-`name` claim. The full-name value is percent-encoded UTF-8 and is accompanied by
-`oai-authenticated-user-full-name-encoding: percent-encoded-utf-8`.
-
-Treat the full name as optional and fall back to email when it is absent:
-
-```tsx
-import { headers } from "next/headers";
-
-export default async function Home() {
-  const requestHeaders = await headers();
-  const email = requestHeaders.get("oai-authenticated-user-email");
-  const encodedFullName = requestHeaders.get("oai-authenticated-user-full-name");
-  const fullName =
-    encodedFullName &&
-    requestHeaders.get("oai-authenticated-user-full-name-encoding") ===
-      "percent-encoded-utf-8"
-      ? decodeURIComponent(encodedFullName)
-      : null;
-
-  const displayName = fullName ?? email;
-  // ...
-}
-```
-
-## Optional Dispatch-Owned ChatGPT Sign-In
-
-Import the ready-to-use helpers from `app/chatgpt-auth.ts` when the site needs
-optional or required ChatGPT sign-in:
-
-- Use `getChatGPTUser()` for optional signed-in UI.
-- Use `requireChatGPTUser(returnTo)` for server-rendered pages that should send
-  anonymous visitors through Sign in with ChatGPT.
-- Use `chatGPTSignInPath(returnTo)` and `chatGPTSignOutPath(returnTo)` for
-  browser links or actions.
-- Pass a same-origin relative `returnTo` path for the destination after sign-in
-  or sign-out. The helper validates and safely encodes it.
-- Mark protected pages with `export const dynamic = "force-dynamic"` because
-  they depend on per-request identity headers.
-
-Dispatch owns `/signin-with-chatgpt`, `/signout-with-chatgpt`, `/callback`, the
-OAuth cookies, and identity header injection. Do not implement app routes for
-those reserved paths. Routes that do not import and call the helper remain
-anonymous-compatible.
-
-SIWC establishes identity only; it does not prove workspace membership. Use the
-Sites hosting platform's access policy controls for workspace-wide restrictions,
-or enforce explicit server-side membership or allowlist checks.
-
-Use SIWC for account pages, user-specific dashboards, saved records, and write
-actions tied to the current ChatGPT user. Leave public content anonymous.
-
-## Useful Commands
-
-- `npm run dev`: start local development
-- `npm run build`: verify the vinext build output
-- `npm test`: build the starter and verify its rendered loading skeleton
-- `npm run db:generate`: generate Drizzle migrations after schema changes
-
-## Learn More
-
-- [vinext Documentation](https://github.com/cloudflare/vinext)
-- [Drizzle D1 Guide](https://orm.drizzle.team/docs/get-started/d1-new)
+D1 绑定名为 `DB`。schema 位于 `db/schema.ts`，迁移文件位于 `drizzle/`。

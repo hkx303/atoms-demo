@@ -9,12 +9,15 @@ import {
   Copy,
   LayoutDashboard,
   Loader2,
+  Pencil,
   Rocket,
   Sparkles,
+  Trash2,
 } from "lucide-react";
 import { FormEvent, useMemo, useState } from "react";
 
 type Workspace = {
+  id: string;
   name: string;
   email: string;
 };
@@ -23,6 +26,7 @@ type TemplateType = "dashboard" | "landing" | "workflow" | "crm" | "metrics";
 
 type GeneratedApp = {
   id: string;
+  workspaceId?: string;
   name: string;
   type: string;
   template: TemplateType;
@@ -34,29 +38,6 @@ type GeneratedApp = {
 };
 
 const agentSteps = ["理解需求", "规划界面", "生成代码", "运行预览", "保存结果"];
-
-const starterApps: GeneratedApp[] = [
-  {
-    id: "sample-1",
-    name: "Sales Signal CRM",
-    type: "CRM Table",
-    template: "crm",
-    prompt: "生成一个销售线索管理工具，包含优先级和跟进状态。",
-    summary: "CRM 表格、状态筛选、线索优先级和跟进提醒。",
-    createdAt: "演示样例",
-    version: 1,
-  },
-  {
-    id: "sample-2",
-    name: "Launch Metrics",
-    type: "Dashboard",
-    template: "dashboard",
-    prompt: "生成一个产品上线后的指标看板。",
-    summary: "核心指标、增长趋势、风险提示和执行建议。",
-    createdAt: "演示样例",
-    version: 1,
-  },
-];
 
 const templateLabels: Record<TemplateType, string> = {
   dashboard: "Operations Dashboard",
@@ -91,11 +72,16 @@ function titleFromPrompt(prompt: string, template: TemplateType) {
   return `${seed} ${suffix[template]}`;
 }
 
-function buildGeneratedApp(prompt: string, parent?: GeneratedApp): GeneratedApp {
+function buildGeneratedApp(
+  prompt: string,
+  workspaceId: string,
+  parent?: GeneratedApp
+): GeneratedApp {
   const template = inferTemplate(`${parent?.prompt ?? ""} ${prompt}`);
   const version = parent ? parent.version + 1 : 1;
   return {
-    id: crypto.randomUUID(),
+    id: "pending",
+    workspaceId,
     name: titleFromPrompt(prompt, template),
     type: templateLabels[template],
     template,
@@ -116,40 +102,116 @@ function buildGeneratedApp(prompt: string, parent?: GeneratedApp): GeneratedApp 
 
 export default function Home() {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
-  const [apps, setApps] = useState<GeneratedApp[]>(starterApps);
-  const [activeApp, setActiveApp] = useState<GeneratedApp>(starterApps[0]);
+  const [apps, setApps] = useState<GeneratedApp[]>([]);
+  const [activeApp, setActiveApp] = useState<GeneratedApp | null>(null);
   const [prompt, setPrompt] = useState(
     "帮我生成一个适合销售团队使用的客户跟进 CRM，包含状态筛选和转化率统计。"
   );
   const [remixPrompt, setRemixPrompt] = useState("增加一个转化率统计图");
   const [running, setRunning] = useState(false);
   const [activeStep, setActiveStep] = useState(-1);
+  const [statusMessage, setStatusMessage] = useState("");
 
-  function createWorkspace(event: FormEvent<HTMLFormElement>) {
+  async function createWorkspace(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const name = String(form.get("name") ?? "").trim();
     const email = String(form.get("email") ?? "").trim();
 
     if (!name || !email) return;
-    setWorkspace({ name, email });
+    setStatusMessage("正在创建工作区...");
+    const response = await fetch("/api/workspaces", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, email }),
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      setStatusMessage(data.error ?? "工作区创建失败");
+      return;
+    }
+    setWorkspace(data.workspace);
+    setStatusMessage("工作区已创建，生成记录会自动保存。");
+    await loadApps(data.workspace.id);
   }
 
   async function runAgent(nextPrompt: string, parent?: GeneratedApp) {
     const cleanPrompt = nextPrompt.trim();
-    if (!cleanPrompt || running) return;
+    if (!cleanPrompt || running || !workspace) return;
 
     setRunning(true);
+    setStatusMessage(parent ? "正在生成 Remix 版本..." : "Agent 正在生成应用...");
     setActiveStep(0);
     for (let index = 1; index < agentSteps.length; index += 1) {
       await new Promise((resolve) => setTimeout(resolve, 520));
       setActiveStep(index);
     }
 
-    const generated = buildGeneratedApp(cleanPrompt, parent);
-    setApps((current) => [generated, ...current]);
-    setActiveApp(generated);
+    const generated = buildGeneratedApp(cleanPrompt, workspace.id, parent);
+    const response = await fetch("/api/apps", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(generated),
+    });
+    const data = await response.json();
+    if (!response.ok || !data.app) {
+      setStatusMessage(data.error ?? "保存生成结果失败");
+      setRunning(false);
+      return;
+    }
+    setApps((current) => [data.app, ...current]);
+    setActiveApp(data.app);
+    setStatusMessage("应用已生成并保存到历史记录。");
     setRunning(false);
+  }
+
+  async function loadApps(workspaceId: string) {
+    const response = await fetch(`/api/apps?workspaceId=${encodeURIComponent(workspaceId)}`);
+    const data = await response.json();
+    if (!response.ok) {
+      setStatusMessage(data.error ?? "读取历史记录失败");
+      return;
+    }
+    setApps(data.apps);
+    setActiveApp(data.apps[0] ?? null);
+  }
+
+  async function renameActiveApp() {
+    if (!activeApp) return;
+    const nextName = window.prompt("输入新的应用名称", activeApp.name)?.trim();
+    if (!nextName) return;
+
+    const response = await fetch(`/api/apps/${activeApp.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: nextName }),
+    });
+    if (!response.ok) {
+      const data = await response.json();
+      setStatusMessage(data.error ?? "重命名失败");
+      return;
+    }
+    setApps((current) =>
+      current.map((app) => (app.id === activeApp.id ? { ...app, name: nextName } : app))
+    );
+    setActiveApp({ ...activeApp, name: nextName });
+    setStatusMessage("应用名称已更新。");
+  }
+
+  async function deleteActiveApp() {
+    if (!activeApp) return;
+    const response = await fetch(`/api/apps/${activeApp.id}`, { method: "DELETE" });
+    if (!response.ok) {
+      const data = await response.json();
+      setStatusMessage(data.error ?? "删除失败");
+      return;
+    }
+    setApps((current) => {
+      const next = current.filter((app) => app.id !== activeApp.id);
+      setActiveApp(next[0] ?? null);
+      return next;
+    });
+    setStatusMessage("生成记录已删除。");
   }
 
   const initials = useMemo(() => {
@@ -193,6 +255,7 @@ export default function Home() {
               进入工作台
               <ArrowRight size={18} aria-hidden="true" />
             </button>
+            {statusMessage ? <p className="form-status">{statusMessage}</p> : null}
           </form>
         </section>
       </main>
@@ -216,6 +279,12 @@ export default function Home() {
           <Clock3 size={16} aria-hidden="true" />
         </div>
         <div className="history-list">
+          {apps.length === 0 ? (
+            <div className="empty-state">
+              <strong>还没有生成记录</strong>
+              <span>输入需求并运行 Agent 后会自动保存。</span>
+            </div>
+          ) : null}
           {apps.map((app) => (
             <button
               className={`history-item ${activeApp.id === app.id ? "active" : ""}`}
@@ -291,12 +360,13 @@ export default function Home() {
           <div className="remix-row">
             <input
               id="remix"
+              disabled={!activeApp}
               onChange={(event) => setRemixPrompt(event.target.value)}
               value={remixPrompt}
             />
             <button
               className="ghost-button"
-              disabled={running}
+              disabled={running || !activeApp}
               onClick={() => runAgent(remixPrompt, activeApp)}
               type="button"
             >
@@ -304,6 +374,7 @@ export default function Home() {
               Remix
             </button>
           </div>
+          {statusMessage ? <p className="form-status">{statusMessage}</p> : null}
         </div>
       </section>
 
@@ -311,13 +382,43 @@ export default function Home() {
         <div className="preview-toolbar">
           <div>
             <p className="eyebrow">Live Preview</p>
-            <h2 id="preview-title">{activeApp.name}</h2>
+            <h2 id="preview-title">{activeApp?.name ?? "等待生成"}</h2>
           </div>
-          <Code2 size={20} aria-hidden="true" />
+          <div className="preview-actions">
+            <button
+              aria-label="重命名当前应用"
+              className="icon-button"
+              disabled={!activeApp}
+              onClick={renameActiveApp}
+              type="button"
+            >
+              <Pencil size={17} aria-hidden="true" />
+            </button>
+            <button
+              aria-label="删除当前应用"
+              className="icon-button danger"
+              disabled={!activeApp}
+              onClick={deleteActiveApp}
+              type="button"
+            >
+              <Trash2 size={17} aria-hidden="true" />
+            </button>
+            <Code2 size={20} aria-hidden="true" />
+          </div>
         </div>
-        <GeneratedPreview app={activeApp} />
+        {activeApp ? <GeneratedPreview app={activeApp} /> : <EmptyPreview />}
       </section>
     </main>
+  );
+}
+
+function EmptyPreview() {
+  return (
+    <div className="generated-app empty-preview">
+      <Sparkles size={28} aria-hidden="true" />
+      <strong>还没有生成应用</strong>
+      <p>在左侧创建工作区后，在中间输入需求并运行 Agent，这里会展示可交互预览。</p>
+    </div>
   );
 }
 

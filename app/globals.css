@@ -151,7 +151,8 @@ textarea:focus {
 }
 
 .primary-button,
-.ghost-button {
+.ghost-button,
+.icon-button {
   min-height: 44px;
   display: inline-flex;
   align-items: center;
@@ -176,6 +177,26 @@ textarea:focus {
   background: white;
   border-color: var(--line);
   color: var(--ink);
+}
+
+.icon-button {
+  width: 42px;
+  min-height: 42px;
+  padding: 0;
+  background: white;
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+.icon-button.danger {
+  color: var(--rose);
+}
+
+.form-status {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .app-shell {
@@ -238,6 +259,24 @@ textarea:focus {
 .history-list {
   display: grid;
   gap: 8px;
+}
+
+.empty-state {
+  display: grid;
+  gap: 5px;
+  padding: 14px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  color: var(--muted);
+}
+
+.empty-state strong {
+  color: var(--ink);
+}
+
+.empty-state span {
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .history-item {
@@ -334,10 +373,29 @@ textarea:focus {
   background: #f3f5f8;
 }
 
+.preview-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .generated-app {
   display: grid;
   gap: 18px;
   min-height: 560px;
+}
+
+.empty-preview {
+  place-items: center;
+  align-content: center;
+  text-align: center;
+}
+
+.empty-preview p {
+  max-width: 420px;
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.7;
 }
 
 .generated-header {

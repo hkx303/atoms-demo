@@ -2,7 +2,7 @@
 
 Atoms-Demo 是一个可在线体验的 AI 产品工作室原型。用户描述产品需求后，Product、Engineer、Review 三个阶段会依次完成产品规格、可运行应用源码和交付审查；生成结果在隔离的浏览器画布中运行，并连同源码、Agent 记录和版本关系保存到 D1。产品同时提供真实模型和明确标注的模拟体验模式。
 
-- 在线 Demo：https://atoms-demo-hkx303.hkx303303.chatgpt.site
+- 在线 Demo：https://atoms-demo.hkx303.workers.dev
 - GitHub：https://github.com/hkx303/atoms-demo
 
 ## 核心流程
@@ -64,7 +64,8 @@ OPENAI_API_KEY=...
 OPENAI_MODEL=gpt-5-mini
 ```
 
-本地 Cloudflare 开发环境可参考 `.dev.vars.example`。线上值通过 Sites 环境变量配置，密钥不进入源码。
+本地 Cloudflare 开发环境可参考 `.dev.vars.example`。线上值通过 Worker
+Secret 配置，密钥不进入源码。
 
 当服务端配置了平台 Key，首次访问会优先选择平台模型；用户保存过的模型偏好始终优先。
 
@@ -120,3 +121,13 @@ npm test
 - `npm run build`：生成 Cloudflare Worker 兼容产物。
 - `npm run test`：构建并执行交付断言。
 - `npm run db:generate`：根据 Drizzle schema 生成迁移。
+- `npm run db:migrate:remote`：将迁移应用到公开部署使用的 D1。
+- `npm run deploy:cloudflare`：构建并部署到公开的 Cloudflare Worker。
+
+公开部署使用 `wrangler.deploy.jsonc` 记录 D1 迁移配置，生产构建生成的
+Worker 配置负责静态资源和运行时绑定。首次部署前依次运行：
+
+```bash
+npm run db:migrate:remote
+npm run deploy:cloudflare
+```

@@ -1,0 +1,14 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "atoms-demo-hkx303",
+  "compatibility_date": "2026-05-15",
+  "compatibility_flags": ["nodejs_compat"],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "atoms-demo-db",
+      "database_id": "9cf79b9a-f6b6-42a9-aaa9-86b60d493739",
+      "migrations_dir": "drizzle"
+    }
+  ]
+}

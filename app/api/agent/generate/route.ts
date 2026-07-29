@@ -36,6 +36,14 @@ function delay(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function platformFallbackReason(error: unknown) {
+  const message = error instanceof Error ? error.message : "";
+  if (/quota|billing|429|rate.?limit/i.test(message)) {
+    return "平台模型受到供应商额度或频率限制，本次使用预置生成器。";
+  }
+  return "平台模型暂时不可用，本次使用预置生成器。";
+}
+
 async function runDemoGeneration({
   prompt,
   parent,
@@ -396,6 +404,15 @@ Application source:\n${sourceCode}`,
           },
         });
       } catch (error) {
+        if (config.mode === "platform") {
+          await runDemoGeneration({
+            prompt,
+            parent: payload.parent,
+            emit,
+            fallbackReason: platformFallbackReason(error),
+          });
+          return;
+        }
         const message = error instanceof Error ? error.message : "Agent generation failed.";
         emit({ type: "error", error: message });
       } finally {

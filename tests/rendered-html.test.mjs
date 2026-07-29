@@ -36,6 +36,9 @@ test("ships real and simulated agent modes with sandbox preview", async () => {
   assert.match(agentRoute, /secureGeneratedHtml\(artifact\.sourceCode\)/);
   assert.match(agentRoute, /consumePlatformQuota/);
   assert.match(agentRoute, /Team Lead · Guardrail/);
+  assert.match(agentRoute, /platformFallbackReason/);
+  assert.match(agentRoute, /供应商额度或频率限制/);
+  assert.match(agentRoute, /if \(config\.mode === "platform"\)/);
   assert.match(agentRoute, /Prompt must be 4,000 characters or fewer/);
   assert.match(agentRoute, /text\/event-stream/);
   assert.match(quota, /ON CONFLICT\(identity, quota_date\)/);

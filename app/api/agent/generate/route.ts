@@ -9,6 +9,7 @@ import {
   type ProductSpec,
   type ReviewResult,
 } from "../../../../lib/model-provider";
+import { buildDemoArtifact } from "../../../../lib/demo-agent";
 
 type GeneratePayload = {
   prompt?: string;
@@ -27,6 +28,10 @@ function event(data: unknown) {
   return encoder.encode(`data: ${JSON.stringify(data)}\n\n`);
 }
 
+function delay(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 export async function POST(request: Request) {
   const payload = (await request.json()) as GeneratePayload;
   const prompt = payload.prompt?.trim();
@@ -42,6 +47,101 @@ export async function POST(request: Request) {
     async start(controller) {
       const emit = (data: unknown) => controller.enqueue(event(data));
       try {
+        if (config.mode === "demo") {
+          emit({
+            type: "phase",
+            event: {
+              id: "product",
+              agent: "Emma",
+              role: "Product Agent · Simulation",
+              status: "running",
+              title: "正在匹配体验场景",
+              detail: "使用预置规则整理产品目标和验收标准。",
+            },
+          });
+          await delay(500);
+
+          const artifact = buildDemoArtifact(prompt, payload.parent);
+          emit({
+            type: "phase",
+            event: {
+              id: "product",
+              agent: "Emma",
+              role: "Product Agent · Simulation",
+              status: "done",
+              title: artifact.productSpec.title,
+              detail: `${artifact.productSpec.features.length} 个预置能力 · ${artifact.productSpec.audience}`,
+            },
+          });
+          emit({
+            type: "artifact",
+            artifact: "spec",
+            value: artifact.productSpec,
+          });
+
+          emit({
+            type: "phase",
+            event: {
+              id: "builder",
+              agent: "Alex",
+              role: "Engineer Agent · Simulation",
+              status: "running",
+              title: "正在组装可交互应用",
+              detail: "加载确定性模板、示例数据和交互逻辑。",
+            },
+          });
+          await delay(650);
+          const sourceCode = secureGeneratedHtml(artifact.sourceCode);
+          emit({
+            type: "phase",
+            event: {
+              id: "builder",
+              agent: "Alex",
+              role: "Engineer Agent · Simulation",
+              status: "done",
+              title: "应用已编译到安全预览",
+              detail: `${Math.round(sourceCode.length / 1024)} KB 单文件体验应用`,
+            },
+          });
+          emit({
+            type: "artifact",
+            artifact: "source",
+            value: sourceCode,
+          });
+
+          emit({
+            type: "phase",
+            event: {
+              id: "review",
+              agent: "Riley",
+              role: "Review Agent · Simulation",
+              status: "running",
+              title: "正在执行确定性检查",
+              detail: "检查预置交互、响应式布局和网络隔离。",
+            },
+          });
+          await delay(450);
+          emit({
+            type: "phase",
+            event: {
+              id: "review",
+              agent: "Riley",
+              role: "Review Agent · Simulation",
+              status: "done",
+              title: "体验模式检查通过",
+              detail: `${artifact.review.score}/100 · ${artifact.review.notes[0]}`,
+            },
+          });
+          emit({
+            type: "complete",
+            artifact: {
+              ...artifact,
+              sourceCode,
+            },
+          });
+          return;
+        }
+
         const resolvedModel = resolveModelConfig(config);
         emit({
           type: "phase",

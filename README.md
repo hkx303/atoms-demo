@@ -1,9 +1,20 @@
 # Atoms-Demo
 
+[![CI](https://github.com/hkx303/atoms-demo/actions/workflows/ci.yml/badge.svg)](https://github.com/hkx303/atoms-demo/actions/workflows/ci.yml)
+
 Atoms-Demo 是一个可在线体验的 AI 产品工作室原型。用户描述产品需求后，Product、Engineer、Review 三个阶段会依次完成产品规格、可运行应用源码和交付审查；生成结果在隔离的浏览器画布中运行，并连同源码、Agent 记录和版本关系保存到 D1。产品同时提供真实模型和明确标注的模拟体验模式。
 
 - 在线 Demo：https://atoms-demo.hkx303.workers.dev
 - GitHub：https://github.com/hkx303/atoms-demo
+
+## 两分钟体验路径
+
+1. 创建一个轻量工作区。
+2. 保持默认模型，或在右上角切换 Demo Agent / 平台模型 / 自定义 Key。
+3. 输入“为销售团队创建一个可筛选并新增客户的 CRM”。
+4. 观察 Product、Engineer、Review 三个阶段的流式执行记录。
+5. 在右侧预览中搜索客户、切换筛选并新增一条记录。
+6. 输入修改要求执行 Remix，确认生成 v2；刷新页面后历史版本仍然存在。
 
 ## 核心流程
 
@@ -26,6 +37,8 @@ Atoms-Demo 是一个可在线体验的 AI 产品工作室原型。用户描述�
 - BYOK 模型配置，支持 OpenAI、DeepSeek、OpenRouter 和自定义 OpenAI-compatible HTTPS Endpoint。
 - 支持模型 ID 手动输入和连接测试。
 - API Key 仅保存在当前页面内存，不写入 D1、localStorage 或仓库。
+- 平台模型按访问来源每天限制 3 次完整生成，避免公开 Demo 产生不可控成本。
+- 平台额度用完或计数服务异常时透明切换 Demo Agent，流程不会中断。
 - 模型生成完整单文件 Web App，包含真实表单、筛选和状态交互。
 - 生成应用在无同源权限的 sandbox iframe 中运行。
 - 持久化产品规格、源码、审查结果、模型信息和 Agent 事件。
@@ -68,16 +81,20 @@ OPENAI_MODEL=gpt-5-mini
 Secret 配置，密钥不进入源码。
 
 当服务端配置了平台 Key，首次访问会优先选择平台模型；用户保存过的模型偏好始终优先。
+平台额度使用 D1 原子计数，并只保存加盐哈希后的访问身份。默认每日 3 次，
+可通过 `PLATFORM_DAILY_LIMIT` 调整，上限为 20。
 
 ## 数据与安全
 
 - `workspaces` 保存轻量工作区身份。
 - `generated_apps` 保存 prompt、源码、产品规格、Agent 事件、审查结果、Provider、模型和版本关系。
+- `generation_quotas` 保存平台模型每日调用计数，不保存原始 IP。
 - D1 schema 位于 `db/schema.ts`，迁移位于 `drizzle/`。
 - 模型源码限制为完整 HTML，并设置体积上限。
 - 在进入预览前拒绝 iframe、object、embed、外部脚本、网络请求、宿主窗口访问和 Cookie 访问。
 - 注入 CSP，默认禁止资源和网络访问；预览 iframe 不启用 `allow-same-origin`。
 - 模型错误信息会对常见 API Key 形式进行脱敏。
+- 平台 API Key 和限额哈希盐通过 Cloudflare Secret 管理。
 
 ## 关键取舍
 
@@ -104,7 +121,7 @@ Secret 配置，密钥不进入源码。
 1. 增加验证失败后的单次自动修复，并展示修改前后 diff。
 2. 为每个生成应用创建独立可分享 URL。
 3. 引入受控的后端能力描述，生成 D1 数据模型和 API。
-4. 增加平台调用额度、工作区级限流和成本追踪。
+4. 增加工作区成本面板和管理员额度调整。
 5. 增加 GitHub Export 和可审阅提交。
 6. 完善登录、团队空间和项目共享。
 
@@ -128,6 +145,11 @@ npm test
 Worker 配置负责静态资源和运行时绑定。首次部署前依次运行：
 
 ```bash
+npx wrangler secret put OPENAI_API_KEY --name atoms-demo
+npx wrangler secret put RATE_LIMIT_SALT --name atoms-demo
 npm run db:migrate:remote
 npm run deploy:cloudflare
 ```
+
+`OPENAI_MODEL` 和 `PLATFORM_DAILY_LIMIT` 可以作为 Worker 环境变量配置。
+公开环境不应把任何密钥写入 `.dev.vars`、GitHub Actions 或仓库文件。

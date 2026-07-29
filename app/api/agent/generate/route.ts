@@ -10,16 +10,20 @@ import {
   type ReviewResult,
 } from "../../../../lib/model-provider";
 import { buildDemoArtifact } from "../../../../lib/demo-agent";
+import { consumePlatformQuota } from "../../../../lib/platform-quota";
+
+type GenerateParent = {
+  name?: string;
+  prompt?: string;
+  sourceCode?: string;
+  version?: number;
+};
 
 type GeneratePayload = {
   prompt?: string;
+  workspaceId?: string;
   config?: ModelConfig;
-  parent?: {
-    name?: string;
-    prompt?: string;
-    sourceCode?: string;
-    version?: number;
-  };
+  parent?: GenerateParent;
 };
 
 const encoder = new TextEncoder();
@@ -32,12 +36,151 @@ function delay(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function platformFallbackReason(error: unknown) {
+  const message = error instanceof Error ? error.message : "";
+  if (/quota|billing|429|rate.?limit/i.test(message)) {
+    return "平台模型受到供应商额度或频率限制，本次使用预置生成器。";
+  }
+  return "平台模型暂时不可用，本次使用预置生成器。";
+}
+
+async function runDemoGeneration({
+  prompt,
+  parent,
+  emit,
+  fallbackReason,
+}: {
+  prompt: string;
+  parent?: GenerateParent;
+  emit: (data: unknown) => void;
+  fallbackReason?: string;
+}) {
+  if (fallbackReason) {
+    emit({
+      type: "phase",
+      event: {
+        id: "runtime",
+        agent: "Mike",
+        role: "Team Lead · Guardrail",
+        status: "done",
+        title: "已切换到体验模式",
+        detail: fallbackReason,
+      },
+    });
+  }
+
+  emit({
+    type: "phase",
+    event: {
+      id: "product",
+      agent: "Emma",
+      role: "Product Agent · Simulation",
+      status: "running",
+      title: "正在匹配体验场景",
+      detail: "使用预置规则整理产品目标和验收标准。",
+    },
+  });
+  await delay(500);
+
+  const artifact = buildDemoArtifact(prompt, parent);
+  const review = fallbackReason
+    ? {
+        ...artifact.review,
+        notes: [fallbackReason, ...artifact.review.notes].slice(0, 5),
+      }
+    : artifact.review;
+  emit({
+    type: "phase",
+    event: {
+      id: "product",
+      agent: "Emma",
+      role: "Product Agent · Simulation",
+      status: "done",
+      title: artifact.productSpec.title,
+      detail: `${artifact.productSpec.features.length} 个预置能力 · ${artifact.productSpec.audience}`,
+    },
+  });
+  emit({
+    type: "artifact",
+    artifact: "spec",
+    value: artifact.productSpec,
+  });
+
+  emit({
+    type: "phase",
+    event: {
+      id: "builder",
+      agent: "Alex",
+      role: "Engineer Agent · Simulation",
+      status: "running",
+      title: "正在组装可交互应用",
+      detail: "加载确定性模板、示例数据和交互逻辑。",
+    },
+  });
+  await delay(650);
+  const sourceCode = secureGeneratedHtml(artifact.sourceCode);
+  emit({
+    type: "phase",
+    event: {
+      id: "builder",
+      agent: "Alex",
+      role: "Engineer Agent · Simulation",
+      status: "done",
+      title: "应用已编译到安全预览",
+      detail: `${Math.round(sourceCode.length / 1024)} KB 单文件体验应用`,
+    },
+  });
+  emit({
+    type: "artifact",
+    artifact: "source",
+    value: sourceCode,
+  });
+
+  emit({
+    type: "phase",
+    event: {
+      id: "review",
+      agent: "Riley",
+      role: "Review Agent · Simulation",
+      status: "running",
+      title: "正在执行确定性检查",
+      detail: "检查预置交互、响应式布局和网络隔离。",
+    },
+  });
+  await delay(450);
+  emit({
+    type: "phase",
+    event: {
+      id: "review",
+      agent: "Riley",
+      role: "Review Agent · Simulation",
+      status: "done",
+      title: "体验模式检查通过",
+      detail: `${review.score}/100 · ${review.notes[0]}`,
+    },
+  });
+  emit({
+    type: "complete",
+    artifact: {
+      ...artifact,
+      review,
+      sourceCode,
+    },
+  });
+}
+
 export async function POST(request: Request) {
   const payload = (await request.json()) as GeneratePayload;
   const prompt = payload.prompt?.trim();
   if (!prompt || !payload.config) {
     return Response.json(
       { error: "Prompt and model configuration are required." },
+      { status: 400 },
+    );
+  }
+  if (prompt.length > 4_000) {
+    return Response.json(
+      { error: "Prompt must be 4,000 characters or fewer." },
       { status: 400 },
     );
   }
@@ -48,101 +191,40 @@ export async function POST(request: Request) {
       const emit = (data: unknown) => controller.enqueue(event(data));
       try {
         if (config.mode === "demo") {
-          emit({
-            type: "phase",
-            event: {
-              id: "product",
-              agent: "Emma",
-              role: "Product Agent · Simulation",
-              status: "running",
-              title: "正在匹配体验场景",
-              detail: "使用预置规则整理产品目标和验收标准。",
-            },
-          });
-          await delay(500);
-
-          const artifact = buildDemoArtifact(prompt, payload.parent);
-          emit({
-            type: "phase",
-            event: {
-              id: "product",
-              agent: "Emma",
-              role: "Product Agent · Simulation",
-              status: "done",
-              title: artifact.productSpec.title,
-              detail: `${artifact.productSpec.features.length} 个预置能力 · ${artifact.productSpec.audience}`,
-            },
-          });
-          emit({
-            type: "artifact",
-            artifact: "spec",
-            value: artifact.productSpec,
-          });
-
-          emit({
-            type: "phase",
-            event: {
-              id: "builder",
-              agent: "Alex",
-              role: "Engineer Agent · Simulation",
-              status: "running",
-              title: "正在组装可交互应用",
-              detail: "加载确定性模板、示例数据和交互逻辑。",
-            },
-          });
-          await delay(650);
-          const sourceCode = secureGeneratedHtml(artifact.sourceCode);
-          emit({
-            type: "phase",
-            event: {
-              id: "builder",
-              agent: "Alex",
-              role: "Engineer Agent · Simulation",
-              status: "done",
-              title: "应用已编译到安全预览",
-              detail: `${Math.round(sourceCode.length / 1024)} KB 单文件体验应用`,
-            },
-          });
-          emit({
-            type: "artifact",
-            artifact: "source",
-            value: sourceCode,
-          });
-
-          emit({
-            type: "phase",
-            event: {
-              id: "review",
-              agent: "Riley",
-              role: "Review Agent · Simulation",
-              status: "running",
-              title: "正在执行确定性检查",
-              detail: "检查预置交互、响应式布局和网络隔离。",
-            },
-          });
-          await delay(450);
-          emit({
-            type: "phase",
-            event: {
-              id: "review",
-              agent: "Riley",
-              role: "Review Agent · Simulation",
-              status: "done",
-              title: "体验模式检查通过",
-              detail: `${artifact.review.score}/100 · ${artifact.review.notes[0]}`,
-            },
-          });
-          emit({
-            type: "complete",
-            artifact: {
-              ...artifact,
-              sourceCode,
-            },
+          await runDemoGeneration({
+            prompt,
+            parent: payload.parent,
+            emit,
           });
           return;
         }
 
         const resolvedModel = resolveModelConfig(config);
+        if (config.mode === "platform") {
+          try {
+            const quota = await consumePlatformQuota(
+              request,
+              payload.workspaceId,
+            );
+            if (!quota.allowed) {
+              await runDemoGeneration({
+                prompt,
+                parent: payload.parent,
+                emit,
+                fallbackReason: `平台模型每日 ${quota.limit} 次体验额度已用完，本次使用预置生成器。`,
+              });
+              return;
+            }
+          } catch {
+            await runDemoGeneration({
+              prompt,
+              parent: payload.parent,
+              emit,
+              fallbackReason: "平台额度服务暂不可用，本次使用预置生成器。",
+            });
+            return;
+          }
+        }
         emit({
           type: "phase",
           event: {
@@ -322,6 +404,15 @@ Application source:\n${sourceCode}`,
           },
         });
       } catch (error) {
+        if (config.mode === "platform") {
+          await runDemoGeneration({
+            prompt,
+            parent: payload.parent,
+            emit,
+            fallbackReason: platformFallbackReason(error),
+          });
+          return;
+        }
         const message = error instanceof Error ? error.message : "Agent generation failed.";
         emit({ type: "error", error: message });
       } finally {

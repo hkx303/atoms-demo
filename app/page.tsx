@@ -96,7 +96,7 @@ type ProviderCatalog = {
 };
 
 type Catalog = {
-  platform: { available: boolean; model: string | null };
+  platform: { available: boolean; model: string | null; dailyLimit: number };
   providers: ProviderCatalog[];
 };
 
@@ -331,6 +331,7 @@ export default function Home() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           prompt: cleanPrompt,
+          workspaceId: workspace.id,
           config: modelConfig,
           parent: parent?.sourceCode
             ? {
@@ -384,7 +385,11 @@ export default function Home() {
       setApps((current) => [saved.app, ...current]);
       setActiveApp(saved.app);
       setPrompt("");
-      setStatusMessage("已保存为新的可运行版本。");
+      setStatusMessage(
+        artifact.provider === "demo" && modelConfig.mode === "platform"
+          ? "平台体验额度已用完，本次已自动切换体验模式并保存。"
+          : "已保存为新的可运行版本。",
+      );
     } catch (error) {
       const message = error instanceof Error ? error.message : "生成失败。";
       setStatusMessage(message);
@@ -1038,7 +1043,7 @@ function ModelSettings({
               <strong>{catalog?.platform.model || "Platform model"}</strong>
               <p>
                 {catalog?.platform.available
-                  ? "服务端模型已配置，可以直接生成。"
+                  ? `服务端模型已配置，每个工作区每天可生成 ${catalog.platform.dailyLimit} 次。`
                   : "线上暂未配置平台 Key，请切换到自定义 Key。"}
               </p>
             </div>

@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 export type ProviderId = "openai" | "deepseek" | "openrouter" | "custom";
 
 export type ModelConfig = {
-  mode: "platform" | "byok";
+  mode: "demo" | "platform" | "byok";
   provider: ProviderId;
   model: string;
   apiKey?: string;
@@ -260,7 +260,7 @@ export function secureGeneratedHtml(value: string) {
     /<embed[\s>]/i,
     /<script[^>]+\bsrc\s*=/i,
     /<meta[^>]+http-equiv\s*=\s*["']?refresh/i,
-    /\b(window\.)?(parent|top|opener)\b/i,
+    /\b(?:window\.)?(?:parent|top|opener)\s*(?:\.|\[)/i,
     /\bdocument\.cookie\b/i,
     /\b(fetch|XMLHttpRequest|WebSocket|EventSource)\s*\(/i,
   ];

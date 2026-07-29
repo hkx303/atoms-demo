@@ -81,7 +81,7 @@ type GeneratedApp = {
 type ProviderId = "openai" | "deepseek" | "openrouter" | "custom";
 
 type ModelConfig = {
-  mode: "platform" | "byok";
+  mode: "demo" | "platform" | "byok";
   provider: ProviderId;
   model: string;
   apiKey: string;
@@ -119,7 +119,7 @@ const starterIdeas = [
 ];
 
 const defaultModelConfig: ModelConfig = {
-  mode: "byok",
+  mode: "demo",
   provider: "openai",
   model: "gpt-5-mini",
   apiKey: "",
@@ -210,7 +210,12 @@ export default function Home() {
           const parsed = JSON.parse(value) as Partial<ModelConfig>;
           setModelConfig((current) => ({
             ...current,
-            mode: parsed.mode === "platform" ? "platform" : "byok",
+            mode:
+              parsed.mode === "platform"
+                ? "platform"
+                : parsed.mode === "byok"
+                  ? "byok"
+                  : "demo",
             provider: parsed.provider ?? current.provider,
             model: parsed.model ?? current.model,
             baseUrl: parsed.baseUrl ?? "",
@@ -296,6 +301,7 @@ export default function Home() {
   }
 
   function hasUsableModel() {
+    if (modelConfig.mode === "demo") return true;
     if (modelConfig.mode === "platform") return Boolean(catalog?.platform.available);
     return Boolean(modelConfig.apiKey.trim() && modelConfig.model.trim());
   }
@@ -486,9 +492,11 @@ export default function Home() {
     (provider) => provider.id === modelConfig.provider,
   );
   const displayedModel =
-    modelConfig.mode === "platform"
-      ? catalog?.platform.model || "Platform model"
-      : modelConfig.model;
+    modelConfig.mode === "demo"
+      ? "Demo Agent · Simulated"
+      : modelConfig.mode === "platform"
+        ? catalog?.platform.model || "Platform model"
+        : modelConfig.model;
   const initials = useMemo(
     () =>
       workspace?.name
@@ -635,6 +643,13 @@ export default function Home() {
         </header>
 
         <div className="conversation">
+          {modelConfig.mode === "demo" ? (
+            <div className="simulation-notice" role="status">
+              <Bot size={14} />
+              <span>体验模式</span>
+              使用预置生成器，不调用外部模型
+            </div>
+          ) : null}
           {!activeApp && !running ? (
             <section className="conversation-empty">
               <span className="empty-mark">
@@ -980,6 +995,13 @@ function ModelSettings({
 
         <div className="mode-control">
           <button
+            className={config.mode === "demo" ? "active" : ""}
+            onClick={() => onChange({ ...config, mode: "demo" })}
+            type="button"
+          >
+            Demo Agent
+          </button>
+          <button
             className={config.mode === "platform" ? "active" : ""}
             onClick={() => onChange({ ...config, mode: "platform" })}
             type="button"
@@ -995,7 +1017,19 @@ function ModelSettings({
           </button>
         </div>
 
-        {config.mode === "platform" ? (
+        {config.mode === "demo" ? (
+          <div className="platform-runtime demo-runtime">
+            <span className="runtime-icon demo">
+              <Bot size={19} />
+            </span>
+            <div>
+              <strong>
+                Demo Agent <span className="simulation-badge">SIMULATED</span>
+              </strong>
+              <p>体验模式使用预置生成器，不调用外部模型，也不需要 API Key。</p>
+            </div>
+          </div>
+        ) : config.mode === "platform" ? (
           <div className="platform-runtime">
             <span className={`runtime-icon ${catalog?.platform.available ? "ready" : ""}`}>
               <Sparkles size={19} />

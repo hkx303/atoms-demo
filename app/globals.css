@@ -489,6 +489,22 @@ textarea {
   padding: 22px 20px;
 }
 
+.simulation-notice {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 16px;
+  border-left: 3px solid var(--amber);
+  padding: 9px 11px;
+  background: #fff8e9;
+  color: #6f5528;
+  font-size: 10px;
+}
+
+.simulation-notice span {
+  font-weight: 850;
+}
+
 .conversation-empty {
   min-height: 100%;
   display: grid;
@@ -1011,7 +1027,7 @@ textarea {
 
 .mode-control {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   margin: 18px 19px;
   border: 1px solid var(--line);
   border-radius: 6px;
@@ -1061,8 +1077,24 @@ textarea {
   color: var(--green);
 }
 
+.runtime-icon.demo {
+  background: #fff0d4;
+  color: #976316;
+}
+
 .platform-runtime strong {
   font-size: 12px;
+}
+
+.simulation-badge {
+  display: inline-flex;
+  margin-left: 6px;
+  border: 1px solid #e0bd78;
+  border-radius: 4px;
+  padding: 2px 4px;
+  color: #8b5c16;
+  font-size: 8px;
+  vertical-align: 1px;
 }
 
 .platform-runtime p {

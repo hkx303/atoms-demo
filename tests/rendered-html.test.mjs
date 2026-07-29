@@ -67,10 +67,14 @@ test("persists generated source and agent evidence", async () => {
 });
 
 test("build emits all production API routes", async () => {
-  const serverEntry = await readFile(
-    new URL("../dist/server/index.js", import.meta.url),
-    "utf8",
-  );
+  const [serverEntry, workerConfig, deployConfig, packageJson, readme] =
+    await Promise.all([
+      readFile(new URL("../dist/server/index.js", import.meta.url), "utf8"),
+      readFile(new URL("../dist/server/wrangler.json", import.meta.url), "utf8"),
+      readFile(new URL("../wrangler.deploy.jsonc", import.meta.url), "utf8"),
+      readFile(new URL("../package.json", import.meta.url), "utf8"),
+      readFile(new URL("../README.md", import.meta.url), "utf8"),
+    ]);
 
   for (const route of [
     "api/agent/generate",
@@ -81,4 +85,10 @@ test("build emits all production API routes", async () => {
   ]) {
     assert.match(serverEntry, new RegExp(route.replaceAll("/", "\\/")));
   }
+
+  assert.match(workerConfig, /atoms-demo-db/);
+  assert.match(workerConfig, /"binding":"DB"/);
+  assert.match(deployConfig, /"migrations_dir": "drizzle"/);
+  assert.match(packageJson, /deploy:cloudflare/);
+  assert.match(readme, /https:\/\/atoms-demo\.hkx303\.workers\.dev/);
 });

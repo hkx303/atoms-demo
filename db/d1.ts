@@ -75,6 +75,15 @@ async function initializeSchema() {
     db.prepare(
       "CREATE INDEX IF NOT EXISTS generated_apps_workspace_idx ON generated_apps (workspace_id, created_at)"
     ),
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS generation_quotas (
+        identity TEXT NOT NULL,
+        quota_date TEXT NOT NULL,
+        usage_count INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (identity, quota_date)
+      )`
+    ),
   ]);
 
   const columnResult = await db

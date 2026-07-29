@@ -3,6 +3,7 @@ import {
   normalizeProductSpec,
   normalizeReview,
   parseJsonObject,
+  resolveModelConfig,
   secureGeneratedHtml,
   type ModelConfig,
   type ProductSpec,
@@ -41,6 +42,7 @@ export async function POST(request: Request) {
     async start(controller) {
       const emit = (data: unknown) => controller.enqueue(event(data));
       try {
+        const resolvedModel = resolveModelConfig(config);
         emit({
           type: "phase",
           event: {
@@ -215,8 +217,8 @@ Application source:\n${sourceCode}`,
             sourceCode,
             productSpec: spec,
             review,
-            provider: config.mode === "platform" ? "platform" : config.provider,
-            model: config.model,
+            provider: config.mode === "platform" ? "platform" : resolvedModel.provider,
+            model: resolvedModel.model,
           },
         });
       } catch (error) {

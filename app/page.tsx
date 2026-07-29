@@ -1,20 +1,28 @@
 "use client";
 
 import {
-  ArrowRight,
+  ArrowUp,
+  Bot,
   Boxes,
   Check,
-  Clock3,
+  ChevronRight,
   Code2,
-  Copy,
-  LayoutDashboard,
+  Download,
+  ExternalLink,
+  FileCode2,
+  KeyRound,
   Loader2,
-  Pencil,
-  Rocket,
+  Monitor,
+  Plus,
+  RefreshCw,
+  Settings2,
+  Smartphone,
   Sparkles,
   Trash2,
+  UserRound,
+  X,
 } from "lucide-react";
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 
 type Workspace = {
   id: string;
@@ -22,112 +30,205 @@ type Workspace = {
   email: string;
 };
 
-type TemplateType = "dashboard" | "landing" | "workflow" | "crm" | "metrics";
+type ProductSpec = {
+  title: string;
+  kind: string;
+  summary: string;
+  audience: string;
+  features: string[];
+  designDirection: {
+    palette: string;
+    density: string;
+    mood: string;
+  };
+  acceptanceCriteria: string[];
+};
+
+type ReviewResult = {
+  passed?: boolean;
+  score?: number;
+  notes?: string[];
+};
+
+type AgentEvent = {
+  id: string;
+  agent: string;
+  role: string;
+  status: "running" | "done" | "error";
+  title: string;
+  detail: string;
+};
 
 type GeneratedApp = {
   id: string;
   workspaceId?: string;
+  parentId?: string;
   name: string;
   type: string;
-  template: TemplateType;
+  template: string;
   prompt: string;
   summary: string;
+  sourceCode?: string;
+  productSpec?: ProductSpec;
+  agentEvents?: AgentEvent[];
+  review?: ReviewResult;
+  provider?: string;
+  model?: string;
   createdAt: string;
   version: number;
-  parentId?: string;
 };
 
-const agentSteps = ["理解需求", "规划界面", "生成代码", "运行预览", "保存结果"];
-const remixSuggestions = [
-  "增加一个转化率统计图",
-  "加入状态筛选器",
-  "改成适合移动端销售团队",
-  "增加负责人和截止时间",
+type ProviderId = "openai" | "deepseek" | "openrouter" | "custom";
+
+type ModelConfig = {
+  mode: "platform" | "byok";
+  provider: ProviderId;
+  model: string;
+  apiKey: string;
+  baseUrl: string;
+};
+
+type ProviderCatalog = {
+  id: ProviderId;
+  name: string;
+  baseUrl: string;
+  models: readonly string[];
+};
+
+type Catalog = {
+  platform: { available: boolean; model: string | null };
+  providers: ProviderCatalog[];
+};
+
+type StreamMessage =
+  | { type: "phase"; event: AgentEvent }
+  | { type: "artifact"; artifact: "spec" | "source"; value: ProductSpec | string }
+  | {
+      type: "complete";
+      artifact: Omit<
+        GeneratedApp,
+        "id" | "workspaceId" | "parentId" | "template" | "createdAt" | "version"
+      >;
+    }
+  | { type: "error"; error: string };
+
+const starterIdeas = [
+  "面向销售团队的客户跟进 CRM",
+  "带标签和计时器的专注任务板",
+  "独立设计师的项目报价计算器",
 ];
 
-const templateLabels: Record<TemplateType, string> = {
-  dashboard: "Operations Dashboard",
-  landing: "Launch Page",
-  workflow: "Workflow Tool",
-  crm: "CRM Table",
-  metrics: "Metrics Studio",
+const defaultModelConfig: ModelConfig = {
+  mode: "byok",
+  provider: "openai",
+  model: "gpt-5-mini",
+  apiKey: "",
+  baseUrl: "",
 };
 
-function inferTemplate(prompt: string): TemplateType {
-  const normalized = prompt.toLowerCase();
-  if (/crm|客户|销售|线索|跟进/.test(normalized)) return "crm";
-  if (/todo|待办|流程|任务|审批|工单/.test(normalized)) return "workflow";
-  if (/落地页|官网|landing|pricing|价格|发布/.test(normalized)) return "landing";
-  if (/指标|图表|数据|增长|转化|分析|chart/.test(normalized)) return "metrics";
-  return "dashboard";
+function formatCreatedAt(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat("zh-CN", {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
 }
 
-function titleFromPrompt(prompt: string, template: TemplateType) {
-  const clean = prompt
-    .replace(/[。！？.!?]/g, "")
-    .replace(/帮我|生成|一个|一款|适合|使用的/g, "")
-    .trim();
-  const seed = clean.slice(0, 14) || templateLabels[template];
-  const suffix: Record<TemplateType, string> = {
-    dashboard: "Ops Hub",
-    landing: "Launch Site",
-    workflow: "Flow Desk",
-    crm: "Pipeline CRM",
-    metrics: "Metrics Lab",
-  };
-  return `${seed} ${suffix[template]}`;
+function upsertEvent(events: AgentEvent[], next: AgentEvent) {
+  const index = events.findIndex((item) => item.id === next.id);
+  if (index === -1) return [...events, next];
+  return events.map((item, itemIndex) => (itemIndex === index ? next : item));
 }
 
-function buildGeneratedApp(
-  prompt: string,
-  workspaceId: string,
-  parent?: GeneratedApp
-): GeneratedApp {
-  const template = inferTemplate(`${parent?.prompt ?? ""} ${prompt}`);
-  const version = parent ? parent.version + 1 : 1;
-  return {
-    id: "pending",
-    workspaceId,
-    name: titleFromPrompt(prompt, template),
-    type: templateLabels[template],
-    template,
-    prompt,
-    summary: parent
-      ? `基于 v${parent.version} 继续扩展：${prompt}`
-      : `从需求生成 ${templateLabels[template]}，包含可交互预览和可扩展结构。`,
-    createdAt: new Date().toLocaleString("zh-CN", {
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-    }),
-    version,
-    parentId: parent?.id,
-  };
+async function readEventStream(
+  response: Response,
+  onMessage: (message: StreamMessage) => void,
+) {
+  if (!response.body) throw new Error("浏览器不支持流式响应。");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  while (true) {
+    const { done, value } = await reader.read();
+    buffer += decoder.decode(value, { stream: !done });
+    const blocks = buffer.split("\n\n");
+    buffer = blocks.pop() ?? "";
+    for (const block of blocks) {
+      const line = block
+        .split("\n")
+        .find((candidate) => candidate.startsWith("data: "));
+      if (line) onMessage(JSON.parse(line.slice(6)) as StreamMessage);
+    }
+    if (done) break;
+  }
 }
 
 export default function Home() {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [apps, setApps] = useState<GeneratedApp[]>([]);
   const [activeApp, setActiveApp] = useState<GeneratedApp | null>(null);
-  const [prompt, setPrompt] = useState(
-    "帮我生成一个适合销售团队使用的客户跟进 CRM，包含状态筛选和转化率统计。"
-  );
-  const [remixPrompt, setRemixPrompt] = useState("增加一个转化率统计图");
+  const [prompt, setPrompt] = useState("");
   const [running, setRunning] = useState(false);
-  const [activeStep, setActiveStep] = useState(-1);
+  const [runEvents, setRunEvents] = useState<AgentEvent[]>([]);
+  const [liveSpec, setLiveSpec] = useState<ProductSpec | null>(null);
+  const [liveSource, setLiveSource] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
   const [booting, setBooting] = useState(true);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [codeOpen, setCodeOpen] = useState(false);
+  const [viewport, setViewport] = useState<"desktop" | "mobile">("desktop");
+  const [previewKey, setPreviewKey] = useState(0);
+  const [catalog, setCatalog] = useState<Catalog | null>(null);
+  const [modelConfig, setModelConfig] = useState<ModelConfig>(defaultModelConfig);
+  const [connectionState, setConnectionState] = useState<
+    "idle" | "testing" | "success" | "error"
+  >("idle");
+  const [connectionMessage, setConnectionMessage] = useState("");
+  const composerRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
-    const saved = window.localStorage.getItem("atoms-demo-workspace");
-    if (!saved) {
+    const savedWorkspace = window.localStorage.getItem("atoms-demo-workspace");
+    const savedModel = window.localStorage.getItem("atoms-demo-model-preferences");
+    if (savedModel) {
+      try {
+        const parsed = JSON.parse(savedModel) as Partial<ModelConfig>;
+        setModelConfig((current) => ({
+          ...current,
+          mode: parsed.mode === "platform" ? "platform" : "byok",
+          provider: parsed.provider ?? current.provider,
+          model: parsed.model ?? current.model,
+          baseUrl: parsed.baseUrl ?? "",
+          apiKey: "",
+        }));
+      } catch {
+        window.localStorage.removeItem("atoms-demo-model-preferences");
+      }
+    }
+
+    void fetch("/api/model/catalog")
+      .then((response) => response.json())
+      .then((data: Catalog) => {
+        setCatalog(data);
+        if (data.platform.available && !savedModel) {
+          setModelConfig((current) => ({
+            ...current,
+            mode: "platform",
+            model: data.platform.model || current.model,
+          }));
+        }
+      })
+      .catch(() => setStatusMessage("模型目录暂时不可用。"));
+
+    if (!savedWorkspace) {
       setBooting(false);
       return;
     }
-
     try {
-      const parsed = JSON.parse(saved) as Workspace;
+      const parsed = JSON.parse(savedWorkspace) as Workspace;
       if (parsed.id && parsed.name && parsed.email) {
         setWorkspace(parsed);
         void loadApps(parsed.id);
@@ -144,8 +245,8 @@ export default function Home() {
     const form = new FormData(event.currentTarget);
     const name = String(form.get("name") ?? "").trim();
     const email = String(form.get("email") ?? "").trim();
-
     if (!name || !email) return;
+
     setStatusMessage("正在创建工作区...");
     const response = await fetch("/api/workspaces", {
       method: "POST",
@@ -159,42 +260,14 @@ export default function Home() {
     }
     setWorkspace(data.workspace);
     window.localStorage.setItem("atoms-demo-workspace", JSON.stringify(data.workspace));
-    setStatusMessage("工作区已创建，生成记录会自动保存。");
+    setStatusMessage("");
     await loadApps(data.workspace.id);
   }
 
-  async function runAgent(nextPrompt: string, parent?: GeneratedApp) {
-    const cleanPrompt = nextPrompt.trim();
-    if (!cleanPrompt || running || !workspace) return;
-
-    setRunning(true);
-    setStatusMessage(parent ? "正在生成 Remix 版本..." : "Agent 正在生成应用...");
-    setActiveStep(0);
-    for (let index = 1; index < agentSteps.length; index += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 520));
-      setActiveStep(index);
-    }
-
-    const generated = buildGeneratedApp(cleanPrompt, workspace.id, parent);
-    const response = await fetch("/api/apps", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(generated),
-    });
-    const data = await response.json();
-    if (!response.ok || !data.app) {
-      setStatusMessage(data.error ?? "保存生成结果失败");
-      setRunning(false);
-      return;
-    }
-    setApps((current) => [data.app, ...current]);
-    setActiveApp(data.app);
-    setStatusMessage("应用已生成并保存到历史记录。");
-    setRunning(false);
-  }
-
   async function loadApps(workspaceId: string) {
-    const response = await fetch(`/api/apps?workspaceId=${encodeURIComponent(workspaceId)}`);
+    const response = await fetch(
+      `/api/apps?workspaceId=${encodeURIComponent(workspaceId)}`,
+    );
     const data = await response.json();
     if (!response.ok) {
       setStatusMessage(data.error ?? "读取历史记录失败");
@@ -202,6 +275,178 @@ export default function Home() {
     }
     setApps(data.apps);
     setActiveApp(data.apps[0] ?? null);
+  }
+
+  function hasUsableModel() {
+    if (modelConfig.mode === "platform") return Boolean(catalog?.platform.available);
+    return Boolean(modelConfig.apiKey.trim() && modelConfig.model.trim());
+  }
+
+  async function runAgent(nextPrompt: string, parent?: GeneratedApp | null) {
+    const cleanPrompt = nextPrompt.trim();
+    if (!cleanPrompt || running || !workspace) return;
+    if (!hasUsableModel()) {
+      setSettingsOpen(true);
+      setConnectionMessage("请先配置一个可用模型。");
+      return;
+    }
+
+    setRunning(true);
+    setRunEvents([]);
+    setLiveSpec(null);
+    setLiveSource("");
+    setStatusMessage("");
+    let capturedEvents: AgentEvent[] = [];
+    let artifact:
+      | Extract<StreamMessage, { type: "complete" }>["artifact"]
+      | undefined;
+
+    try {
+      const response = await fetch("/api/agent/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt: cleanPrompt,
+          config: modelConfig,
+          parent: parent?.sourceCode
+            ? {
+                name: parent.name,
+                prompt: parent.prompt,
+                sourceCode: parent.sourceCode,
+                version: parent.version,
+              }
+            : undefined,
+        }),
+      });
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.error ?? "Agent 请求失败。");
+      }
+
+      await readEventStream(response, (message) => {
+        if (message.type === "phase") {
+          capturedEvents = upsertEvent(capturedEvents, message.event);
+          setRunEvents([...capturedEvents]);
+        }
+        if (message.type === "artifact" && message.artifact === "spec") {
+          setLiveSpec(message.value as ProductSpec);
+        }
+        if (message.type === "artifact" && message.artifact === "source") {
+          setLiveSource(message.value as string);
+        }
+        if (message.type === "complete") artifact = message.artifact;
+        if (message.type === "error") throw new Error(message.error);
+      });
+
+      if (!artifact) throw new Error("Agent 没有返回可运行产物。");
+      const nextVersion = parent ? parent.version + 1 : 1;
+      const pendingApp = {
+        ...artifact,
+        workspaceId: workspace.id,
+        parentId: parent?.id,
+        template: "generated",
+        version: nextVersion,
+        agentEvents: capturedEvents,
+      };
+      const saveResponse = await fetch("/api/apps", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(pendingApp),
+      });
+      const saved = await saveResponse.json();
+      if (!saveResponse.ok || !saved.app) {
+        throw new Error(saved.error ?? "保存生成结果失败。");
+      }
+      setApps((current) => [saved.app, ...current]);
+      setActiveApp(saved.app);
+      setPrompt("");
+      setStatusMessage("已保存为新的可运行版本。");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "生成失败。";
+      setStatusMessage(message);
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  function startNewProject() {
+    setActiveApp(null);
+    setRunEvents([]);
+    setLiveSpec(null);
+    setLiveSource("");
+    setPrompt("");
+    setStatusMessage("");
+    composerRef.current?.focus();
+  }
+
+  function saveModelPreferences() {
+    const safePreferences = {
+      mode: modelConfig.mode,
+      provider: modelConfig.provider,
+      model: modelConfig.model,
+      baseUrl: modelConfig.baseUrl,
+    };
+    window.localStorage.setItem(
+      "atoms-demo-model-preferences",
+      JSON.stringify(safePreferences),
+    );
+    setSettingsOpen(false);
+  }
+
+  async function testConnection() {
+    setConnectionState("testing");
+    setConnectionMessage("正在验证模型...");
+    try {
+      const response = await fetch("/api/model/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ config: modelConfig }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.error ?? "连接失败。");
+      setConnectionState("success");
+      setConnectionMessage(`连接成功 · ${data.latencyMs}ms`);
+    } catch (error) {
+      setConnectionState("error");
+      setConnectionMessage(error instanceof Error ? error.message : "连接失败。");
+    }
+  }
+
+  async function deleteActiveApp() {
+    if (!activeApp) return;
+    const response = await fetch(`/api/apps/${activeApp.id}`, { method: "DELETE" });
+    if (!response.ok) {
+      setStatusMessage("删除失败，请稍后重试。");
+      return;
+    }
+    setApps((current) => {
+      const next = current.filter((item) => item.id !== activeApp.id);
+      setActiveApp(next[0] ?? null);
+      return next;
+    });
+    setStatusMessage("版本已删除。");
+  }
+
+  function downloadSource() {
+    const source = activeSource;
+    if (!source) return;
+    const blob = new Blob([source], { type: "text/html;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${(activeApp?.name || "generated-app")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")}.html`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function openPreview() {
+    if (!activeSource) return;
+    const blob = new Blob([activeSource], { type: "text/html;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    window.open(url, "_blank", "noopener,noreferrer");
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
   }
 
   function resetWorkspace() {
@@ -212,86 +457,58 @@ export default function Home() {
     setStatusMessage("");
   }
 
-  async function renameActiveApp() {
-    if (!activeApp) return;
-    const nextName = window.prompt("输入新的应用名称", activeApp.name)?.trim();
-    if (!nextName) return;
-
-    const response = await fetch(`/api/apps/${activeApp.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: nextName }),
-    });
-    if (!response.ok) {
-      const data = await response.json();
-      setStatusMessage(data.error ?? "重命名失败");
-      return;
-    }
-    setApps((current) =>
-      current.map((app) => (app.id === activeApp.id ? { ...app, name: nextName } : app))
-    );
-    setActiveApp({ ...activeApp, name: nextName });
-    setStatusMessage("应用名称已更新。");
-  }
-
-  async function deleteActiveApp() {
-    if (!activeApp) return;
-    const response = await fetch(`/api/apps/${activeApp.id}`, { method: "DELETE" });
-    if (!response.ok) {
-      const data = await response.json();
-      setStatusMessage(data.error ?? "删除失败");
-      return;
-    }
-    setApps((current) => {
-      const next = current.filter((app) => app.id !== activeApp.id);
-      setActiveApp(next[0] ?? null);
-      return next;
-    });
-    setStatusMessage("生成记录已删除。");
-  }
-
-  const initials = useMemo(() => {
-    if (!workspace?.name) return "AD";
-    return workspace.name
-      .split(/\s+/)
-      .slice(0, 2)
-      .map((part) => part[0]?.toUpperCase())
-      .join("");
-  }, [workspace]);
-
-  const parentApp = activeApp?.parentId
-    ? apps.find((app) => app.id === activeApp.parentId)
-    : null;
+  const activeSource = liveSource || activeApp?.sourceCode || "";
+  const savedSpec =
+    activeApp?.productSpec && Array.isArray(activeApp.productSpec.features)
+      ? activeApp.productSpec
+      : null;
+  const activeSpec = liveSpec || savedSpec;
+  const visibleEvents = running ? runEvents : activeApp?.agentEvents || [];
+  const selectedProvider = catalog?.providers.find(
+    (provider) => provider.id === modelConfig.provider,
+  );
+  const displayedModel =
+    modelConfig.mode === "platform"
+      ? catalog?.platform.model || "Platform model"
+      : modelConfig.model;
+  const initials = useMemo(
+    () =>
+      workspace?.name
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((part) => part[0]?.toUpperCase())
+        .join("") || "AD",
+    [workspace],
+  );
 
   if (booting) {
     return (
-      <main className="auth-screen">
-        <section className="auth-panel loading-panel" aria-live="polite">
-          <Loader2 className="spin" size={28} aria-hidden="true" />
-          <strong>正在恢复工作区</strong>
-        </section>
+      <main className="boot-screen" aria-live="polite">
+        <Boxes size={28} />
+        <Loader2 className="spin" size={20} />
       </main>
     );
   }
 
   if (!workspace) {
     return (
-      <main className="auth-screen">
-        <section className="auth-panel" aria-labelledby="auth-title">
-          <div className="brand-mark">
-            <Boxes size={28} aria-hidden="true" />
-          </div>
-          <div>
-            <p className="eyebrow">Atoms-Demo</p>
-            <h1 id="auth-title">用一句需求生成可运行应用</h1>
-            <p className="auth-copy">
-              创建一个轻量工作区，进入智能体驱动的应用生成流程。
-            </p>
-          </div>
-          <form className="auth-form" onSubmit={createWorkspace}>
+      <main className="onboarding">
+        <header className="onboarding-brand">
+          <span className="brand-symbol">
+            <Boxes size={21} />
+          </span>
+          <strong>Atoms-Demo</strong>
+        </header>
+        <section className="onboarding-content" aria-labelledby="onboarding-title">
+          <p className="kicker">AI product studio</p>
+          <h1 id="onboarding-title">从一个想法，开始构建。</h1>
+          <p className="onboarding-copy">
+            创建你的工作区。项目、源码和每次 Agent 迭代都会保存下来。
+          </p>
+          <form className="onboarding-form" onSubmit={createWorkspace}>
             <label>
               昵称
-              <input name="name" placeholder="例如：Hank" required />
+              <input name="name" placeholder="Hank" autoComplete="name" required />
             </label>
             <label>
               邮箱
@@ -299,333 +516,621 @@ export default function Home() {
                 name="email"
                 placeholder="you@example.com"
                 type="email"
+                autoComplete="email"
                 required
               />
             </label>
-            <button className="primary-button" type="submit">
-              进入工作台
-              <ArrowRight size={18} aria-hidden="true" />
+            <button className="primary-command" type="submit">
+              创建工作区
+              <ChevronRight size={17} />
             </button>
-            {statusMessage ? <p className="form-status">{statusMessage}</p> : null}
+            {statusMessage ? <p className="inline-status error">{statusMessage}</p> : null}
           </form>
         </section>
+        <footer className="onboarding-footer">
+          <span>Agent planning</span>
+          <span>Sandbox preview</span>
+          <span>Version history</span>
+        </footer>
       </main>
     );
   }
 
   return (
-    <main className="app-shell">
-      <aside className="sidebar" aria-label="项目历史">
-        <div className="workspace-card">
-          <div className="avatar" aria-hidden="true">
-            {initials}
-          </div>
-          <div>
-            <strong>{workspace.name}</strong>
-            <span>{workspace.email}</span>
-          </div>
+    <main className="studio-shell">
+      <aside className="project-sidebar" aria-label="项目导航">
+        <div className="studio-brand">
+          <span className="brand-symbol">
+            <Boxes size={19} />
+          </span>
+          <strong>Atoms-Demo</strong>
         </div>
-        <div className="sidebar-heading">
-          <span>生成历史</span>
-          <Clock3 size={16} aria-hidden="true" />
+        <button className="new-project" onClick={startNewProject} type="button">
+          <Plus size={17} />
+          新应用
+        </button>
+        <div className="history-heading">
+          <span>项目</span>
+          <span>{apps.length}</span>
         </div>
-        <div className="history-list">
-          {apps.length === 0 ? (
-            <div className="empty-state">
-              <strong>还没有生成记录</strong>
-              <span>输入需求并运行 Agent 后会自动保存。</span>
-            </div>
-          ) : null}
+        <nav className="project-list">
           {apps.map((app) => (
             <button
-              className={`history-item ${activeApp.id === app.id ? "active" : ""}`}
+              className={`project-item ${activeApp?.id === app.id ? "active" : ""}`}
               key={app.id}
-              onClick={() => setActiveApp(app)}
+              onClick={() => {
+                setActiveApp(app);
+                setRunEvents([]);
+                setLiveSpec(null);
+                setLiveSource("");
+              }}
               type="button"
             >
-              <strong>{app.name}</strong>
-              <span>
-                v{app.version} · {app.type} · {app.createdAt}
+              <span className="project-icon">
+                <FileCode2 size={15} />
               </span>
-              {app.parentId ? <small>Remix from previous version</small> : null}
+              <span className="project-copy">
+                <strong>{app.name}</strong>
+                <small>
+                  v{app.version} · {formatCreatedAt(app.createdAt)}
+                </small>
+              </span>
             </button>
           ))}
+          {apps.length === 0 ? (
+            <p className="sidebar-empty">生成的应用会出现在这里。</p>
+          ) : null}
+        </nav>
+        <div className="workspace-menu">
+          <span className="avatar">{initials}</span>
+          <span>
+            <strong>{workspace.name}</strong>
+            <small>{workspace.email}</small>
+          </span>
+          <button
+            aria-label="模型与工作区设置"
+            className="bare-icon"
+            onClick={() => setSettingsOpen(true)}
+            title="模型与工作区设置"
+            type="button"
+          >
+            <Settings2 size={17} />
+          </button>
         </div>
       </aside>
 
-      <section className="builder-panel" aria-labelledby="builder-title">
-        <header className="topbar">
+      <section className="agent-workspace" aria-label="Agent 工作区">
+        <header className="agent-header">
           <div>
-            <p className="eyebrow">Agentic App Builder</p>
-            <h1 id="builder-title">描述你的产品，生成可预览应用</h1>
+            <span>{activeApp ? `VERSION ${activeApp.version}` : "NEW BUILD"}</span>
+            <strong>{activeApp?.name || "Build session"}</strong>
           </div>
-          <button className="ghost-button" type="button">
-            <Rocket size={17} aria-hidden="true" />
-            部署就绪
+          <button
+            className="model-trigger"
+            onClick={() => setSettingsOpen(true)}
+            type="button"
+          >
+            <span className={`model-dot ${hasUsableModel() ? "online" : ""}`} />
+            {displayedModel}
+            <Settings2 size={14} />
           </button>
         </header>
 
-        <div className="prompt-box">
-          <label htmlFor="prompt">应用需求</label>
-          <textarea
-            id="prompt"
-            onChange={(event) => setPrompt(event.target.value)}
-            placeholder="例如：帮我生成一个适合销售团队使用的客户跟进 CRM，包含状态筛选和转化率统计。"
-            rows={6}
-            value={prompt}
-          />
-          <button
-            className="primary-button"
-            disabled={running}
-            onClick={() => runAgent(prompt)}
-            type="button"
-          >
-            {running ? (
-              <Loader2 className="spin" size={18} aria-hidden="true" />
-            ) : (
-              <Sparkles size={18} aria-hidden="true" />
-            )}
-            {running ? "Agent 运行中" : "运行 Agent"}
-          </button>
-        </div>
-
-        <div className="agent-timeline" aria-label="Agent 执行阶段">
-          {agentSteps.map((step, index) => {
-            const isDone = activeStep > index || (!running && activeStep === agentSteps.length - 1);
-            const isActive = running && activeStep === index;
-            return (
-              <div
-                className={`timeline-step ${isActive ? "active" : ""} ${isDone ? "done" : ""}`}
-                key={step}
-              >
-                <span>
-                  {isDone ? <Check size={14} aria-hidden="true" /> : index + 1}
-                </span>
-                <p>{step}</p>
+        <div className="conversation">
+          {!activeApp && !running ? (
+            <section className="conversation-empty">
+              <span className="empty-mark">
+                <Sparkles size={22} />
+              </span>
+              <h1>What should we build?</h1>
+              <div className="idea-list">
+                {starterIdeas.map((idea) => (
+                  <button key={idea} onClick={() => setPrompt(idea)} type="button">
+                    <span>{idea}</span>
+                    <ArrowUp size={15} />
+                  </button>
+                ))}
               </div>
-            );
-          })}
+            </section>
+          ) : (
+            <>
+              <div className="request-message">
+                <span className="message-avatar">
+                  <UserRound size={15} />
+                </span>
+                <div>
+                  <small>{running ? "Current request" : "Last request"}</small>
+                  <p>{running ? prompt : activeApp?.prompt}</p>
+                </div>
+              </div>
+              <div className="agent-feed">
+                {visibleEvents.map((item) => (
+                  <article className="agent-event" key={item.id}>
+                    <span className={`agent-avatar ${item.status}`}>
+                      {item.status === "running" ? (
+                        <Loader2 className="spin" size={15} />
+                      ) : (
+                        <Bot size={15} />
+                      )}
+                    </span>
+                    <div>
+                      <div className="event-meta">
+                        <strong>{item.agent}</strong>
+                        <span>{item.role}</span>
+                        {item.status === "done" ? <Check size={13} /> : null}
+                      </div>
+                      <p>{item.title}</p>
+                      <small>{item.detail}</small>
+                    </div>
+                  </article>
+                ))}
+              </div>
+              {activeSpec ? (
+                <section className="spec-artifact">
+                  <header>
+                    <span>
+                      <FileCode2 size={15} />
+                      Product brief
+                    </span>
+                    <strong>{activeSpec.kind}</strong>
+                  </header>
+                  <p>{activeSpec.summary}</p>
+                  <div className="feature-list">
+                    {activeSpec.features.slice(0, 5).map((feature) => (
+                      <span key={feature}>{feature}</span>
+                    ))}
+                  </div>
+                </section>
+              ) : null}
+              {!running && activeApp?.review?.score ? (
+                <section className="review-result">
+                  <span className="review-score">{activeApp.review.score}</span>
+                  <div>
+                    <strong>Review score</strong>
+                    <p>{activeApp.review.notes?.[0] || "核心流程检查完成。"}</p>
+                  </div>
+                </section>
+              ) : null}
+            </>
+          )}
         </div>
 
-        <div className="remix-box">
-          <label htmlFor="remix">继续扩展当前应用</label>
-          {activeApp ? (
-            <p className="remix-context">
-              当前版本 v{activeApp.version}
-              {parentApp ? `，基于 ${parentApp.name} 扩展` : "，可继续提出修改需求"}。
+        <div className="composer-area">
+          {statusMessage ? (
+            <p className={`inline-status ${statusMessage.includes("失败") ? "error" : ""}`}>
+              {statusMessage}
             </p>
           ) : null}
-          <div className="remix-row">
-            <input
-              id="remix"
-              disabled={!activeApp}
-              onChange={(event) => setRemixPrompt(event.target.value)}
-              value={remixPrompt}
+          <div className="composer">
+            <textarea
+              aria-label={activeApp ? "继续修改当前应用" : "描述要生成的应用"}
+              disabled={running}
+              onChange={(event) => setPrompt(event.target.value)}
+              onKeyDown={(event) => {
+                if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+                  void runAgent(prompt, activeApp);
+                }
+              }}
+              placeholder={
+                activeApp
+                  ? "继续修改当前应用..."
+                  : "描述产品、用户和必须完成的核心流程..."
+              }
+              ref={composerRef}
+              rows={3}
+              value={prompt}
             />
-            <button
-              className="ghost-button"
-              disabled={running || !activeApp}
-              onClick={() => runAgent(remixPrompt, activeApp)}
-              type="button"
-            >
-              <Copy size={17} aria-hidden="true" />
-              Remix
-            </button>
-          </div>
-          <div className="suggestion-row" aria-label="Remix 建议">
-            {remixSuggestions.map((suggestion) => (
+            <div className="composer-footer">
+              <span>{activeApp ? `Remix v${activeApp.version}` : "New application"}</span>
               <button
-                key={suggestion}
-                onClick={() => setRemixPrompt(suggestion)}
+                aria-label="发送给 Agent"
+                className="send-button"
+                disabled={running || !prompt.trim()}
+                onClick={() => void runAgent(prompt, activeApp)}
+                title="发送给 Agent"
                 type="button"
               >
-                {suggestion}
+                {running ? (
+                  <Loader2 className="spin" size={17} />
+                ) : (
+                  <ArrowUp size={17} />
+                )}
               </button>
-            ))}
+            </div>
           </div>
-          {statusMessage ? <p className="form-status">{statusMessage}</p> : null}
-          <button className="text-button" onClick={resetWorkspace} type="button">
-            切换工作区
-          </button>
         </div>
       </section>
 
-      <section className="preview-panel" aria-labelledby="preview-title">
-        <div className="preview-toolbar">
-          <div>
-            <p className="eyebrow">Live Preview</p>
-            <h2 id="preview-title">{activeApp?.name ?? "等待生成"}</h2>
+      <section className="preview-workspace" aria-label="应用预览">
+        <header className="preview-toolbar">
+          <div className="preview-location">
+            <span className="traffic-lights" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </span>
+            <span className="preview-address">
+              {activeApp ? `preview/${activeApp.id.slice(0, 8)}` : "preview/new"}
+            </span>
           </div>
-          <div className="preview-actions">
+          <div className="preview-tools">
+            <div className="viewport-control" aria-label="预览尺寸">
+              <button
+                aria-label="桌面预览"
+                className={viewport === "desktop" ? "active" : ""}
+                onClick={() => setViewport("desktop")}
+                title="桌面预览"
+                type="button"
+              >
+                <Monitor size={16} />
+              </button>
+              <button
+                aria-label="手机预览"
+                className={viewport === "mobile" ? "active" : ""}
+                onClick={() => setViewport("mobile")}
+                title="手机预览"
+                type="button"
+              >
+                <Smartphone size={16} />
+              </button>
+            </div>
             <button
-              aria-label="重命名当前应用"
-              className="icon-button"
-              disabled={!activeApp}
-              onClick={renameActiveApp}
+              aria-label="刷新预览"
+              className="toolbar-icon"
+              disabled={!activeSource}
+              onClick={() => setPreviewKey((value) => value + 1)}
+              title="刷新预览"
               type="button"
             >
-              <Pencil size={17} aria-hidden="true" />
+              <RefreshCw size={16} />
             </button>
             <button
-              aria-label="删除当前应用"
-              className="icon-button danger"
-              disabled={!activeApp}
-              onClick={deleteActiveApp}
+              aria-label="查看源码"
+              className="toolbar-icon"
+              disabled={!activeSource}
+              onClick={() => setCodeOpen(true)}
+              title="查看源码"
               type="button"
             >
-              <Trash2 size={17} aria-hidden="true" />
+              <Code2 size={17} />
             </button>
-            <Code2 size={20} aria-hidden="true" />
+            <button
+              aria-label="下载应用源码"
+              className="toolbar-icon"
+              disabled={!activeSource}
+              onClick={downloadSource}
+              title="下载应用源码"
+              type="button"
+            >
+              <Download size={16} />
+            </button>
+            <button
+              aria-label="在新窗口打开"
+              className="toolbar-icon"
+              disabled={!activeSource}
+              onClick={openPreview}
+              title="在新窗口打开"
+              type="button"
+            >
+              <ExternalLink size={16} />
+            </button>
+            {activeApp ? (
+              <button
+                aria-label="删除当前版本"
+                className="toolbar-icon danger"
+                onClick={() => void deleteActiveApp()}
+                title="删除当前版本"
+                type="button"
+              >
+                <Trash2 size={16} />
+              </button>
+            ) : null}
           </div>
+        </header>
+
+        <div className={`preview-canvas ${viewport}`}>
+          {activeSource ? (
+            <iframe
+              key={`${previewKey}-${activeSource.length}`}
+              sandbox="allow-forms allow-modals allow-scripts"
+              srcDoc={activeSource}
+              title={activeApp?.name || liveSpec?.title || "Generated application"}
+            />
+          ) : running ? (
+            <div className="preview-building">
+              <span className="build-pulse">
+                <Sparkles size={22} />
+              </span>
+              <strong>{runEvents.at(-1)?.title || "Agent 正在启动"}</strong>
+              <p>{runEvents.at(-1)?.detail || "连接模型并准备生成环境。"}</p>
+              <div className="build-progress">
+                <i style={{ width: `${Math.max(14, runEvents.length * 30)}%` }} />
+              </div>
+            </div>
+          ) : activeApp ? (
+            <LegacyPreview app={activeApp} />
+          ) : (
+            <div className="preview-empty">
+              <span className="preview-grid-icon">
+                <i />
+                <i />
+                <i />
+                <i />
+              </span>
+              <strong>Preview canvas</strong>
+              <p>生成结果将在这里运行。</p>
+            </div>
+          )}
         </div>
-        {activeApp ? <GeneratedPreview app={activeApp} /> : <EmptyPreview />}
       </section>
+
+      {settingsOpen ? (
+        <ModelSettings
+          catalog={catalog}
+          config={modelConfig}
+          connectionMessage={connectionMessage}
+          connectionState={connectionState}
+          onChange={(next) => {
+            setModelConfig(next);
+            setConnectionState("idle");
+            setConnectionMessage("");
+          }}
+          onClose={() => setSettingsOpen(false)}
+          onResetWorkspace={resetWorkspace}
+          onSave={saveModelPreferences}
+          onTest={() => void testConnection()}
+          selectedProvider={selectedProvider}
+        />
+      ) : null}
+
+      {codeOpen && activeSource ? (
+        <div className="overlay" role="presentation">
+          <section className="code-drawer" role="dialog" aria-modal="true">
+            <header>
+              <div>
+                <span>GENERATED ARTIFACT</span>
+                <strong>{activeApp?.name || liveSpec?.title}.html</strong>
+              </div>
+              <button
+                aria-label="关闭源码"
+                className="bare-icon"
+                onClick={() => setCodeOpen(false)}
+                title="关闭"
+                type="button"
+              >
+                <X size={18} />
+              </button>
+            </header>
+            <pre>
+              <code>{activeSource}</code>
+            </pre>
+            <footer>
+              <span>{activeSource.split("\n").length} lines</span>
+              <button className="secondary-command" onClick={downloadSource} type="button">
+                <Download size={16} />
+                下载 HTML
+              </button>
+            </footer>
+          </section>
+        </div>
+      ) : null}
     </main>
   );
 }
 
-function EmptyPreview() {
+function ModelSettings({
+  catalog,
+  config,
+  connectionMessage,
+  connectionState,
+  onChange,
+  onClose,
+  onResetWorkspace,
+  onSave,
+  onTest,
+  selectedProvider,
+}: {
+  catalog: Catalog | null;
+  config: ModelConfig;
+  connectionMessage: string;
+  connectionState: "idle" | "testing" | "success" | "error";
+  onChange: (config: ModelConfig) => void;
+  onClose: () => void;
+  onResetWorkspace: () => void;
+  onSave: () => void;
+  onTest: () => void;
+  selectedProvider?: ProviderCatalog;
+}) {
   return (
-    <div className="generated-app empty-preview">
-      <Sparkles size={28} aria-hidden="true" />
-      <strong>还没有生成应用</strong>
-      <p>在左侧创建工作区后，在中间输入需求并运行 Agent，这里会展示可交互预览。</p>
-    </div>
-  );
-}
+    <div className="overlay" role="presentation">
+      <section className="settings-dialog" role="dialog" aria-modal="true">
+        <header>
+          <div>
+            <span>MODEL RUNTIME</span>
+            <h2>模型配置</h2>
+          </div>
+          <button
+            aria-label="关闭模型配置"
+            className="bare-icon"
+            onClick={onClose}
+            title="关闭"
+            type="button"
+          >
+            <X size={18} />
+          </button>
+        </header>
 
-function GeneratedPreview({ app }: { app: GeneratedApp }) {
-  if (app.template === "landing") return <LandingPreview app={app} />;
-  if (app.template === "workflow") return <WorkflowPreview app={app} />;
-  if (app.template === "crm") return <CrmPreview app={app} />;
-  if (app.template === "metrics") return <MetricsPreview app={app} />;
-  return <DashboardPreview app={app} />;
-}
-
-function PreviewHeader({ app }: { app: GeneratedApp }) {
-  return (
-    <div className="generated-header">
-      <LayoutDashboard size={22} aria-hidden="true" />
-      <div>
-        <strong>
-          {app.name}
-          <em>v{app.version}</em>
-        </strong>
-        <span>{app.summary}</span>
-      </div>
-    </div>
-  );
-}
-
-function DashboardPreview({ app }: { app: GeneratedApp }) {
-  return (
-    <div className="generated-app">
-      <PreviewHeader app={app} />
-      <div className="metric-grid">
-        <Metric label="活跃项目" value="24" />
-        <Metric label="自动化任务" value="86" />
-        <Metric label="健康度" value="92%" />
-      </div>
-      <div className="insight-panel">
-        <strong>Agent 建议</strong>
-        <p>优先处理阻塞超过 24 小时的任务，并将低风险事项批量自动化。</p>
-      </div>
-      <Rows values={["需求澄清完成", "接口契约待确认", "部署检查通过"]} />
-    </div>
-  );
-}
-
-function LandingPreview({ app }: { app: GeneratedApp }) {
-  return (
-    <div className="generated-app landing-preview">
-      <PreviewHeader app={app} />
-      <div className="launch-hero">
-        <p>AI-first product launch</p>
-        <h3>{app.name}</h3>
-        <button type="button">预约演示</button>
-      </div>
-      <div className="feature-strip">
-        <span>快速上线</span>
-        <span>数据留存</span>
-        <span>持续迭代</span>
-      </div>
-    </div>
-  );
-}
-
-function WorkflowPreview({ app }: { app: GeneratedApp }) {
-  return (
-    <div className="generated-app">
-      <PreviewHeader app={app} />
-      <Rows values={["收集需求", "Agent 拆解", "人工确认", "自动交付"]} />
-      <div className="kanban-grid">
-        <Column title="待处理" count="7" />
-        <Column title="进行中" count="3" />
-        <Column title="已完成" count="18" />
-      </div>
-    </div>
-  );
-}
-
-function CrmPreview({ app }: { app: GeneratedApp }) {
-  return (
-    <div className="generated-app">
-      <PreviewHeader app={app} />
-      <div className="metric-grid">
-        <Metric label="线索" value="128" />
-        <Metric label="转化率" value="18.7%" />
-        <Metric label="本周跟进" value="36" />
-      </div>
-      <Rows values={["Acme Cloud · 高优先级", "Northstar AI · 跟进中", "Vertex Labs · 已预约"]} />
-    </div>
-  );
-}
-
-function MetricsPreview({ app }: { app: GeneratedApp }) {
-  return (
-    <div className="generated-app">
-      <PreviewHeader app={app} />
-      <div className="chart-card">
-        {[42, 64, 52, 78, 91, 84, 96].map((height, index) => (
-          <span key={index} style={{ height: `${height}%` }} />
-        ))}
-      </div>
-      <div className="metric-grid">
-        <Metric label="ARR 增长" value="+21%" />
-        <Metric label="激活率" value="63%" />
-        <Metric label="流失风险" value="低" />
-      </div>
-    </div>
-  );
-}
-
-function Metric({ label, value }: { label: string; value: string }) {
-  return (
-    <div>
-      <span>{label}</span>
-      <strong>{value}</strong>
-    </div>
-  );
-}
-
-function Rows({ values }: { values: string[] }) {
-  return (
-    <div className="mini-table">
-      {values.map((value) => (
-        <div className="mini-row" key={value}>
-          <span>{value}</span>
-          <strong>Ready</strong>
+        <div className="mode-control">
+          <button
+            className={config.mode === "platform" ? "active" : ""}
+            onClick={() => onChange({ ...config, mode: "platform" })}
+            type="button"
+          >
+            平台模型
+          </button>
+          <button
+            className={config.mode === "byok" ? "active" : ""}
+            onClick={() => onChange({ ...config, mode: "byok" })}
+            type="button"
+          >
+            自定义 Key
+          </button>
         </div>
-      ))}
+
+        {config.mode === "platform" ? (
+          <div className="platform-runtime">
+            <span className={`runtime-icon ${catalog?.platform.available ? "ready" : ""}`}>
+              <Sparkles size={19} />
+            </span>
+            <div>
+              <strong>{catalog?.platform.model || "Platform model"}</strong>
+              <p>
+                {catalog?.platform.available
+                  ? "服务端模型已配置，可以直接生成。"
+                  : "线上暂未配置平台 Key，请切换到自定义 Key。"}
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div className="settings-fields">
+            <label>
+              Provider
+              <select
+                onChange={(event) => {
+                  const provider = catalog?.providers.find(
+                    (item) => item.id === event.target.value,
+                  );
+                  onChange({
+                    ...config,
+                    provider: event.target.value as ProviderId,
+                    model: provider?.models[0] || "",
+                    baseUrl: provider?.id === "custom" ? config.baseUrl : "",
+                  });
+                }}
+                value={config.provider}
+              >
+                {(catalog?.providers || []).map((provider) => (
+                  <option key={provider.id} value={provider.id}>
+                    {provider.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Model ID
+              <input
+                list="model-options"
+                onChange={(event) => onChange({ ...config, model: event.target.value })}
+                placeholder="输入模型 ID"
+                value={config.model}
+              />
+              <datalist id="model-options">
+                {(selectedProvider?.models || []).map((model) => (
+                  <option key={model} value={model} />
+                ))}
+              </datalist>
+            </label>
+            {config.provider === "custom" ? (
+              <label>
+                Base URL
+                <input
+                  onChange={(event) =>
+                    onChange({ ...config, baseUrl: event.target.value })
+                  }
+                  placeholder="https://api.example.com/v1"
+                  type="url"
+                  value={config.baseUrl}
+                />
+              </label>
+            ) : null}
+            <label>
+              API Key
+              <span className="secret-input">
+                <KeyRound size={16} />
+                <input
+                  autoComplete="off"
+                  onChange={(event) =>
+                    onChange({ ...config, apiKey: event.target.value })
+                  }
+                  placeholder="仅保存在当前页面内存"
+                  type="password"
+                  value={config.apiKey}
+                />
+              </span>
+            </label>
+          </div>
+        )}
+
+        {connectionMessage ? (
+          <p className={`connection-status ${connectionState}`}>
+            {connectionState === "success" ? <Check size={15} /> : null}
+            {connectionState === "testing" ? (
+              <Loader2 className="spin" size={15} />
+            ) : null}
+            {connectionMessage}
+          </p>
+        ) : null}
+
+        <footer className="settings-actions">
+          <button className="text-command danger" onClick={onResetWorkspace} type="button">
+            退出工作区
+          </button>
+          <span />
+          {config.mode === "byok" ? (
+            <button
+              className="secondary-command"
+              disabled={connectionState === "testing"}
+              onClick={onTest}
+              type="button"
+            >
+              测试连接
+            </button>
+          ) : null}
+          <button className="primary-command compact" onClick={onSave} type="button">
+            保存配置
+          </button>
+        </footer>
+      </section>
     </div>
   );
 }
 
-function Column({ title, count }: { title: string; count: string }) {
+function LegacyPreview({ app }: { app: GeneratedApp }) {
   return (
-    <div>
-      <strong>{title}</strong>
-      <span>{count} items</span>
+    <div className="legacy-preview">
+      <header>
+        <span className="legacy-logo">{app.name.slice(0, 1).toUpperCase()}</span>
+        <strong>{app.name}</strong>
+        <button type="button">New record</button>
+      </header>
+      <section>
+        <p>Overview</p>
+        <h2>{app.type}</h2>
+        <div className="legacy-metrics">
+          <span>
+            <small>Active</small>
+            <strong>128</strong>
+          </span>
+          <span>
+            <small>Conversion</small>
+            <strong>18.7%</strong>
+          </span>
+          <span>
+            <small>Health</small>
+            <strong>92</strong>
+          </span>
+        </div>
+        <div className="legacy-table">
+          {["Discovery complete", "Interface ready", "Deployment verified"].map(
+            (item) => (
+              <p key={item}>
+                <span>{item}</span>
+                <strong>Ready</strong>
+              </p>
+            ),
+          )}
+        </div>
+      </section>
     </div>
   );
 }

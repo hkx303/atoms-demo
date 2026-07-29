@@ -135,6 +135,9 @@ export function resolveModelConfig(input: ModelConfig) {
   if (!model) throw new Error("Model is required.");
 
   const provider = input.provider;
+  if (!["openai", "deepseek", "openrouter", "custom"].includes(provider)) {
+    throw new Error("Unsupported model provider.");
+  }
   const baseUrl =
     provider === "custom"
       ? validateCustomBaseUrl(input.baseUrl?.trim() || "")

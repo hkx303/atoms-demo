@@ -17,6 +17,12 @@ export type D1GeneratedApp = {
   template: string;
   prompt: string;
   summary: string;
+  source_code: string;
+  product_spec: string;
+  agent_events: string;
+  review: string;
+  provider: string;
+  model: string;
   version: number;
   created_at: string;
   updated_at: string;
@@ -30,7 +36,9 @@ export function getD1() {
   return env.DB;
 }
 
-export async function ensureSchema() {
+let schemaReady: Promise<void> | null = null;
+
+async function initializeSchema() {
   const db = getD1();
   await db.batch([
     db.prepare(
@@ -52,6 +60,12 @@ export async function ensureSchema() {
         template TEXT NOT NULL,
         prompt TEXT NOT NULL,
         summary TEXT NOT NULL,
+        source_code TEXT NOT NULL DEFAULT '',
+        product_spec TEXT NOT NULL DEFAULT '{}',
+        agent_events TEXT NOT NULL DEFAULT '[]',
+        review TEXT NOT NULL DEFAULT '{}',
+        provider TEXT NOT NULL DEFAULT 'legacy',
+        model TEXT NOT NULL DEFAULT 'template',
         version INTEGER NOT NULL DEFAULT 1,
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -62,4 +76,37 @@ export async function ensureSchema() {
       "CREATE INDEX IF NOT EXISTS generated_apps_workspace_idx ON generated_apps (workspace_id, created_at)"
     ),
   ]);
+
+  const columnResult = await db
+    .prepare("PRAGMA table_info(generated_apps)")
+    .all<{ name: string }>();
+  const existing = new Set(
+    columnResult.results.map((column: { name: string }) => column.name),
+  );
+  const additions = [
+    ["source_code", "TEXT NOT NULL DEFAULT ''"],
+    ["product_spec", "TEXT NOT NULL DEFAULT '{}'"],
+    ["agent_events", "TEXT NOT NULL DEFAULT '[]'"],
+    ["review", "TEXT NOT NULL DEFAULT '{}'"],
+    ["provider", "TEXT NOT NULL DEFAULT 'legacy'"],
+    ["model", "TEXT NOT NULL DEFAULT 'template'"],
+  ].filter(([name]) => !existing.has(name));
+
+  if (additions.length > 0) {
+    await db.batch(
+      additions.map(([name, definition]) =>
+        db.prepare(`ALTER TABLE generated_apps ADD COLUMN ${name} ${definition}`),
+      ),
+    );
+  }
+}
+
+export async function ensureSchema() {
+  schemaReady ??= initializeSchema();
+  try {
+    await schemaReady;
+  } catch (error) {
+    schemaReady = null;
+    throw error;
+  }
 }

@@ -167,6 +167,17 @@ async function readEventStream(
   }
 }
 
+async function requestApps(workspaceId: string): Promise<GeneratedApp[]> {
+  const response = await fetch(
+    `/api/apps?workspaceId=${encodeURIComponent(workspaceId)}`,
+  );
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.error ?? "读取历史记录失败");
+  }
+  return data.apps;
+}
+
 export default function Home() {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [apps, setApps] = useState<GeneratedApp[]>([]);
@@ -194,19 +205,21 @@ export default function Home() {
     const savedWorkspace = window.localStorage.getItem("atoms-demo-workspace");
     const savedModel = window.localStorage.getItem("atoms-demo-model-preferences");
     if (savedModel) {
-      try {
-        const parsed = JSON.parse(savedModel) as Partial<ModelConfig>;
-        setModelConfig((current) => ({
-          ...current,
-          mode: parsed.mode === "platform" ? "platform" : "byok",
-          provider: parsed.provider ?? current.provider,
-          model: parsed.model ?? current.model,
-          baseUrl: parsed.baseUrl ?? "",
-          apiKey: "",
-        }));
-      } catch {
-        window.localStorage.removeItem("atoms-demo-model-preferences");
-      }
+      void Promise.resolve(savedModel).then((value) => {
+        try {
+          const parsed = JSON.parse(value) as Partial<ModelConfig>;
+          setModelConfig((current) => ({
+            ...current,
+            mode: parsed.mode === "platform" ? "platform" : "byok",
+            provider: parsed.provider ?? current.provider,
+            model: parsed.model ?? current.model,
+            baseUrl: parsed.baseUrl ?? "",
+            apiKey: "",
+          }));
+        } catch {
+          window.localStorage.removeItem("atoms-demo-model-preferences");
+        }
+      });
     }
 
     void fetch("/api/model/catalog")
@@ -223,21 +236,31 @@ export default function Home() {
       })
       .catch(() => setStatusMessage("模型目录暂时不可用。"));
 
-    if (!savedWorkspace) {
-      setBooting(false);
-      return;
-    }
-    try {
-      const parsed = JSON.parse(savedWorkspace) as Workspace;
-      if (parsed.id && parsed.name && parsed.email) {
-        setWorkspace(parsed);
-        void loadApps(parsed.id);
+    void Promise.resolve(savedWorkspace).then(async (value) => {
+      if (!value) {
+        setBooting(false);
+        return;
       }
-    } catch {
-      window.localStorage.removeItem("atoms-demo-workspace");
-    } finally {
-      setBooting(false);
-    }
+      try {
+        const parsed = JSON.parse(value) as Workspace;
+        if (parsed.id && parsed.name && parsed.email) {
+          setWorkspace(parsed);
+          const items = await requestApps(parsed.id);
+          setApps(items);
+          setActiveApp(items[0] ?? null);
+        }
+      } catch (error) {
+        if (error instanceof SyntaxError) {
+          window.localStorage.removeItem("atoms-demo-workspace");
+        } else {
+          setStatusMessage(
+            error instanceof Error ? error.message : "读取历史记录失败",
+          );
+        }
+      } finally {
+        setBooting(false);
+      }
+    });
   }, []);
 
   async function createWorkspace(event: FormEvent<HTMLFormElement>) {
@@ -261,20 +284,15 @@ export default function Home() {
     setWorkspace(data.workspace);
     window.localStorage.setItem("atoms-demo-workspace", JSON.stringify(data.workspace));
     setStatusMessage("");
-    await loadApps(data.workspace.id);
-  }
-
-  async function loadApps(workspaceId: string) {
-    const response = await fetch(
-      `/api/apps?workspaceId=${encodeURIComponent(workspaceId)}`,
-    );
-    const data = await response.json();
-    if (!response.ok) {
-      setStatusMessage(data.error ?? "读取历史记录失败");
-      return;
+    try {
+      const items = await requestApps(data.workspace.id);
+      setApps(items);
+      setActiveApp(items[0] ?? null);
+    } catch (error) {
+      setStatusMessage(
+        error instanceof Error ? error.message : "读取历史记录失败",
+      );
     }
-    setApps(data.apps);
-    setActiveApp(data.apps[0] ?? null);
   }
 
   function hasUsableModel() {

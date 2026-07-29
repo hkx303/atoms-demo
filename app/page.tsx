@@ -3,9 +3,12 @@
 import {
   ArrowRight,
   Boxes,
+  Check,
   Clock3,
   Code2,
+  Copy,
   LayoutDashboard,
+  Loader2,
   Rocket,
   Sparkles,
 } from "lucide-react";
@@ -16,26 +19,111 @@ type Workspace = {
   email: string;
 };
 
-const starterApps = [
+type TemplateType = "dashboard" | "landing" | "workflow" | "crm" | "metrics";
+
+type GeneratedApp = {
+  id: string;
+  name: string;
+  type: string;
+  template: TemplateType;
+  prompt: string;
+  summary: string;
+  createdAt: string;
+  version: number;
+  parentId?: string;
+};
+
+const agentSteps = ["理解需求", "规划界面", "生成代码", "运行预览", "保存结果"];
+
+const starterApps: GeneratedApp[] = [
   {
     id: "sample-1",
     name: "Sales Signal CRM",
     type: "CRM Table",
+    template: "crm",
     prompt: "生成一个销售线索管理工具，包含优先级和跟进状态。",
-    updatedAt: "刚刚",
+    summary: "CRM 表格、状态筛选、线索优先级和跟进提醒。",
+    createdAt: "演示样例",
+    version: 1,
   },
   {
     id: "sample-2",
     name: "Launch Metrics",
     type: "Dashboard",
+    template: "dashboard",
     prompt: "生成一个产品上线后的指标看板。",
-    updatedAt: "演示样例",
+    summary: "核心指标、增长趋势、风险提示和执行建议。",
+    createdAt: "演示样例",
+    version: 1,
   },
 ];
 
+const templateLabels: Record<TemplateType, string> = {
+  dashboard: "Operations Dashboard",
+  landing: "Launch Page",
+  workflow: "Workflow Tool",
+  crm: "CRM Table",
+  metrics: "Metrics Studio",
+};
+
+function inferTemplate(prompt: string): TemplateType {
+  const normalized = prompt.toLowerCase();
+  if (/crm|客户|销售|线索|跟进/.test(normalized)) return "crm";
+  if (/todo|待办|流程|任务|审批|工单/.test(normalized)) return "workflow";
+  if (/落地页|官网|landing|pricing|价格|发布/.test(normalized)) return "landing";
+  if (/指标|图表|数据|增长|转化|分析|chart/.test(normalized)) return "metrics";
+  return "dashboard";
+}
+
+function titleFromPrompt(prompt: string, template: TemplateType) {
+  const clean = prompt
+    .replace(/[。！？.!?]/g, "")
+    .replace(/帮我|生成|一个|一款|适合|使用的/g, "")
+    .trim();
+  const seed = clean.slice(0, 14) || templateLabels[template];
+  const suffix: Record<TemplateType, string> = {
+    dashboard: "Ops Hub",
+    landing: "Launch Site",
+    workflow: "Flow Desk",
+    crm: "Pipeline CRM",
+    metrics: "Metrics Lab",
+  };
+  return `${seed} ${suffix[template]}`;
+}
+
+function buildGeneratedApp(prompt: string, parent?: GeneratedApp): GeneratedApp {
+  const template = inferTemplate(`${parent?.prompt ?? ""} ${prompt}`);
+  const version = parent ? parent.version + 1 : 1;
+  return {
+    id: crypto.randomUUID(),
+    name: titleFromPrompt(prompt, template),
+    type: templateLabels[template],
+    template,
+    prompt,
+    summary: parent
+      ? `基于 v${parent.version} 继续扩展：${prompt}`
+      : `从需求生成 ${templateLabels[template]}，包含可交互预览和可扩展结构。`,
+    createdAt: new Date().toLocaleString("zh-CN", {
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    }),
+    version,
+    parentId: parent?.id,
+  };
+}
+
 export default function Home() {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
-  const [activeApp, setActiveApp] = useState(starterApps[0]);
+  const [apps, setApps] = useState<GeneratedApp[]>(starterApps);
+  const [activeApp, setActiveApp] = useState<GeneratedApp>(starterApps[0]);
+  const [prompt, setPrompt] = useState(
+    "帮我生成一个适合销售团队使用的客户跟进 CRM，包含状态筛选和转化率统计。"
+  );
+  const [remixPrompt, setRemixPrompt] = useState("增加一个转化率统计图");
+  const [running, setRunning] = useState(false);
+  const [activeStep, setActiveStep] = useState(-1);
 
   function createWorkspace(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -45,6 +133,23 @@ export default function Home() {
 
     if (!name || !email) return;
     setWorkspace({ name, email });
+  }
+
+  async function runAgent(nextPrompt: string, parent?: GeneratedApp) {
+    const cleanPrompt = nextPrompt.trim();
+    if (!cleanPrompt || running) return;
+
+    setRunning(true);
+    setActiveStep(0);
+    for (let index = 1; index < agentSteps.length; index += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 520));
+      setActiveStep(index);
+    }
+
+    const generated = buildGeneratedApp(cleanPrompt, parent);
+    setApps((current) => [generated, ...current]);
+    setActiveApp(generated);
+    setRunning(false);
   }
 
   const initials = useMemo(() => {
@@ -111,7 +216,7 @@ export default function Home() {
           <Clock3 size={16} aria-hidden="true" />
         </div>
         <div className="history-list">
-          {starterApps.map((app) => (
+          {apps.map((app) => (
             <button
               className={`history-item ${activeApp.id === app.id ? "active" : ""}`}
               key={app.id}
@@ -119,7 +224,9 @@ export default function Home() {
               type="button"
             >
               <strong>{app.name}</strong>
-              <span>{app.type} · {app.updatedAt}</span>
+              <span>
+                v{app.version} · {app.type} · {app.createdAt}
+              </span>
             </button>
           ))}
         </div>
@@ -141,24 +248,62 @@ export default function Home() {
           <label htmlFor="prompt">应用需求</label>
           <textarea
             id="prompt"
+            onChange={(event) => setPrompt(event.target.value)}
             placeholder="例如：帮我生成一个适合销售团队使用的客户跟进 CRM，包含状态筛选和转化率统计。"
             rows={6}
+            value={prompt}
           />
-          <button className="primary-button" type="button">
-            <Sparkles size={18} aria-hidden="true" />
-            运行 Agent
+          <button
+            className="primary-button"
+            disabled={running}
+            onClick={() => runAgent(prompt)}
+            type="button"
+          >
+            {running ? (
+              <Loader2 className="spin" size={18} aria-hidden="true" />
+            ) : (
+              <Sparkles size={18} aria-hidden="true" />
+            )}
+            {running ? "Agent 运行中" : "运行 Agent"}
           </button>
         </div>
 
         <div className="agent-timeline" aria-label="Agent 执行阶段">
-          {["理解需求", "规划界面", "生成代码", "运行预览", "保存结果"].map(
-            (step, index) => (
-              <div className="timeline-step" key={step}>
-                <span>{index + 1}</span>
+          {agentSteps.map((step, index) => {
+            const isDone = activeStep > index || (!running && activeStep === agentSteps.length - 1);
+            const isActive = running && activeStep === index;
+            return (
+              <div
+                className={`timeline-step ${isActive ? "active" : ""} ${isDone ? "done" : ""}`}
+                key={step}
+              >
+                <span>
+                  {isDone ? <Check size={14} aria-hidden="true" /> : index + 1}
+                </span>
                 <p>{step}</p>
               </div>
-            )
-          )}
+            );
+          })}
+        </div>
+
+        <div className="remix-box">
+          <label htmlFor="remix">继续扩展当前应用</label>
+          <div className="remix-row">
+            <input
+              id="remix"
+              onChange={(event) => setRemixPrompt(event.target.value)}
+              value={remixPrompt}
+            />
+            <button
+              className="ghost-button"
+              disabled={running}
+              onClick={() => runAgent(remixPrompt, activeApp)}
+              type="button"
+            >
+              <Copy size={17} aria-hidden="true" />
+              Remix
+            </button>
+          </div>
         </div>
       </section>
 
@@ -170,38 +315,141 @@ export default function Home() {
           </div>
           <Code2 size={20} aria-hidden="true" />
         </div>
-        <div className="generated-app">
-          <div className="generated-header">
-            <LayoutDashboard size={22} aria-hidden="true" />
-            <div>
-              <strong>{activeApp.name}</strong>
-              <span>{activeApp.prompt}</span>
-            </div>
-          </div>
-          <div className="metric-grid">
-            <div>
-              <span>活跃用户</span>
-              <strong>2,418</strong>
-            </div>
-            <div>
-              <span>转化率</span>
-              <strong>18.7%</strong>
-            </div>
-            <div>
-              <span>待处理</span>
-              <strong>36</strong>
-            </div>
-          </div>
-          <div className="mini-table">
-            {["Acme Cloud", "Northstar AI", "Vertex Labs"].map((name, index) => (
-              <div className="mini-row" key={name}>
-                <span>{name}</span>
-                <strong>{["高优先级", "跟进中", "已预约"][index]}</strong>
-              </div>
-            ))}
-          </div>
-        </div>
+        <GeneratedPreview app={activeApp} />
       </section>
     </main>
+  );
+}
+
+function GeneratedPreview({ app }: { app: GeneratedApp }) {
+  if (app.template === "landing") return <LandingPreview app={app} />;
+  if (app.template === "workflow") return <WorkflowPreview app={app} />;
+  if (app.template === "crm") return <CrmPreview app={app} />;
+  if (app.template === "metrics") return <MetricsPreview app={app} />;
+  return <DashboardPreview app={app} />;
+}
+
+function PreviewHeader({ app }: { app: GeneratedApp }) {
+  return (
+    <div className="generated-header">
+      <LayoutDashboard size={22} aria-hidden="true" />
+      <div>
+        <strong>{app.name}</strong>
+        <span>{app.summary}</span>
+      </div>
+    </div>
+  );
+}
+
+function DashboardPreview({ app }: { app: GeneratedApp }) {
+  return (
+    <div className="generated-app">
+      <PreviewHeader app={app} />
+      <div className="metric-grid">
+        <Metric label="活跃项目" value="24" />
+        <Metric label="自动化任务" value="86" />
+        <Metric label="健康度" value="92%" />
+      </div>
+      <div className="insight-panel">
+        <strong>Agent 建议</strong>
+        <p>优先处理阻塞超过 24 小时的任务，并将低风险事项批量自动化。</p>
+      </div>
+      <Rows values={["需求澄清完成", "接口契约待确认", "部署检查通过"]} />
+    </div>
+  );
+}
+
+function LandingPreview({ app }: { app: GeneratedApp }) {
+  return (
+    <div className="generated-app landing-preview">
+      <PreviewHeader app={app} />
+      <div className="launch-hero">
+        <p>AI-first product launch</p>
+        <h3>{app.name}</h3>
+        <button type="button">预约演示</button>
+      </div>
+      <div className="feature-strip">
+        <span>快速上线</span>
+        <span>数据留存</span>
+        <span>持续迭代</span>
+      </div>
+    </div>
+  );
+}
+
+function WorkflowPreview({ app }: { app: GeneratedApp }) {
+  return (
+    <div className="generated-app">
+      <PreviewHeader app={app} />
+      <Rows values={["收集需求", "Agent 拆解", "人工确认", "自动交付"]} />
+      <div className="kanban-grid">
+        <Column title="待处理" count="7" />
+        <Column title="进行中" count="3" />
+        <Column title="已完成" count="18" />
+      </div>
+    </div>
+  );
+}
+
+function CrmPreview({ app }: { app: GeneratedApp }) {
+  return (
+    <div className="generated-app">
+      <PreviewHeader app={app} />
+      <div className="metric-grid">
+        <Metric label="线索" value="128" />
+        <Metric label="转化率" value="18.7%" />
+        <Metric label="本周跟进" value="36" />
+      </div>
+      <Rows values={["Acme Cloud · 高优先级", "Northstar AI · 跟进中", "Vertex Labs · 已预约"]} />
+    </div>
+  );
+}
+
+function MetricsPreview({ app }: { app: GeneratedApp }) {
+  return (
+    <div className="generated-app">
+      <PreviewHeader app={app} />
+      <div className="chart-card">
+        {[42, 64, 52, 78, 91, 84, 96].map((height, index) => (
+          <span key={index} style={{ height: `${height}%` }} />
+        ))}
+      </div>
+      <div className="metric-grid">
+        <Metric label="ARR 增长" value="+21%" />
+        <Metric label="激活率" value="63%" />
+        <Metric label="流失风险" value="低" />
+      </div>
+    </div>
+  );
+}
+
+function Metric({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <span>{label}</span>
+      <strong>{value}</strong>
+    </div>
+  );
+}
+
+function Rows({ values }: { values: string[] }) {
+  return (
+    <div className="mini-table">
+      {values.map((value) => (
+        <div className="mini-row" key={value}>
+          <span>{value}</span>
+          <strong>Ready</strong>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Column({ title, count }: { title: string; count: string }) {
+  return (
+    <div>
+      <strong>{title}</strong>
+      <span>{count} items</span>
+    </div>
   );
 }

@@ -240,6 +240,12 @@ textarea:focus {
   font-size: 12px;
 }
 
+.history-item small {
+  color: var(--teal);
+  font-size: 11px;
+  font-weight: 800;
+}
+
 .sidebar-heading,
 .preview-toolbar,
 .topbar {
@@ -360,10 +366,34 @@ textarea:focus {
   gap: 12px;
 }
 
+.remix-context {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
 .remix-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 10px;
+}
+
+.suggestion-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.suggestion-row button {
+  min-height: 32px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #f8fafc;
+  color: var(--ink);
+  padding: 0 12px;
+  font-size: 12px;
+  font-weight: 800;
 }
 
 .preview-panel {
@@ -402,6 +432,23 @@ textarea:focus {
   display: flex;
   gap: 12px;
   align-items: flex-start;
+}
+
+.generated-header strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.generated-header em {
+  border-radius: 999px;
+  background: #e8eefc;
+  color: var(--accent);
+  padding: 3px 8px;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 900;
 }
 
 .metric-grid {

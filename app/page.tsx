@@ -38,6 +38,12 @@ type GeneratedApp = {
 };
 
 const agentSteps = ["理解需求", "规划界面", "生成代码", "运行预览", "保存结果"];
+const remixSuggestions = [
+  "增加一个转化率统计图",
+  "加入状态筛选器",
+  "改成适合移动端销售团队",
+  "增加负责人和截止时间",
+];
 
 const templateLabels: Record<TemplateType, string> = {
   dashboard: "Operations Dashboard",
@@ -223,6 +229,10 @@ export default function Home() {
       .join("");
   }, [workspace]);
 
+  const parentApp = activeApp?.parentId
+    ? apps.find((app) => app.id === activeApp.parentId)
+    : null;
+
   if (!workspace) {
     return (
       <main className="auth-screen">
@@ -296,6 +306,7 @@ export default function Home() {
               <span>
                 v{app.version} · {app.type} · {app.createdAt}
               </span>
+              {app.parentId ? <small>Remix from previous version</small> : null}
             </button>
           ))}
         </div>
@@ -357,6 +368,12 @@ export default function Home() {
 
         <div className="remix-box">
           <label htmlFor="remix">继续扩展当前应用</label>
+          {activeApp ? (
+            <p className="remix-context">
+              当前版本 v{activeApp.version}
+              {parentApp ? `，基于 ${parentApp.name} 扩展` : "，可继续提出修改需求"}。
+            </p>
+          ) : null}
           <div className="remix-row">
             <input
               id="remix"
@@ -373,6 +390,17 @@ export default function Home() {
               <Copy size={17} aria-hidden="true" />
               Remix
             </button>
+          </div>
+          <div className="suggestion-row" aria-label="Remix 建议">
+            {remixSuggestions.map((suggestion) => (
+              <button
+                key={suggestion}
+                onClick={() => setRemixPrompt(suggestion)}
+                type="button"
+              >
+                {suggestion}
+              </button>
+            ))}
           </div>
           {statusMessage ? <p className="form-status">{statusMessage}</p> : null}
         </div>
@@ -435,7 +463,10 @@ function PreviewHeader({ app }: { app: GeneratedApp }) {
     <div className="generated-header">
       <LayoutDashboard size={22} aria-hidden="true" />
       <div>
-        <strong>{app.name}</strong>
+        <strong>
+          {app.name}
+          <em>v{app.version}</em>
+        </strong>
         <span>{app.summary}</span>
       </div>
     </div>

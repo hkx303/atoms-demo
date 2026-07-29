@@ -14,7 +14,7 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 
 type Workspace = {
   id: string;
@@ -117,6 +117,27 @@ export default function Home() {
   const [running, setRunning] = useState(false);
   const [activeStep, setActiveStep] = useState(-1);
   const [statusMessage, setStatusMessage] = useState("");
+  const [booting, setBooting] = useState(true);
+
+  useEffect(() => {
+    const saved = window.localStorage.getItem("atoms-demo-workspace");
+    if (!saved) {
+      setBooting(false);
+      return;
+    }
+
+    try {
+      const parsed = JSON.parse(saved) as Workspace;
+      if (parsed.id && parsed.name && parsed.email) {
+        setWorkspace(parsed);
+        void loadApps(parsed.id);
+      }
+    } catch {
+      window.localStorage.removeItem("atoms-demo-workspace");
+    } finally {
+      setBooting(false);
+    }
+  }, []);
 
   async function createWorkspace(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -137,6 +158,7 @@ export default function Home() {
       return;
     }
     setWorkspace(data.workspace);
+    window.localStorage.setItem("atoms-demo-workspace", JSON.stringify(data.workspace));
     setStatusMessage("工作区已创建，生成记录会自动保存。");
     await loadApps(data.workspace.id);
   }
@@ -180,6 +202,14 @@ export default function Home() {
     }
     setApps(data.apps);
     setActiveApp(data.apps[0] ?? null);
+  }
+
+  function resetWorkspace() {
+    window.localStorage.removeItem("atoms-demo-workspace");
+    setWorkspace(null);
+    setApps([]);
+    setActiveApp(null);
+    setStatusMessage("");
   }
 
   async function renameActiveApp() {
@@ -232,6 +262,17 @@ export default function Home() {
   const parentApp = activeApp?.parentId
     ? apps.find((app) => app.id === activeApp.parentId)
     : null;
+
+  if (booting) {
+    return (
+      <main className="auth-screen">
+        <section className="auth-panel loading-panel" aria-live="polite">
+          <Loader2 className="spin" size={28} aria-hidden="true" />
+          <strong>正在恢复工作区</strong>
+        </section>
+      </main>
+    );
+  }
 
   if (!workspace) {
     return (
@@ -403,6 +444,9 @@ export default function Home() {
             ))}
           </div>
           {statusMessage ? <p className="form-status">{statusMessage}</p> : null}
+          <button className="text-button" onClick={resetWorkspace} type="button">
+            切换工作区
+          </button>
         </div>
       </section>
 

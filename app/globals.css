@@ -152,7 +152,8 @@ textarea:focus {
 
 .primary-button,
 .ghost-button,
-.icon-button {
+.icon-button,
+.text-button {
   min-height: 44px;
   display: inline-flex;
   align-items: center;
@@ -192,11 +193,31 @@ textarea:focus {
   color: var(--rose);
 }
 
+.text-button {
+  width: fit-content;
+  min-height: 34px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 0;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.text-button:hover {
+  color: var(--accent);
+}
+
 .form-status {
   margin: 0;
   color: var(--muted);
   font-size: 13px;
   line-height: 1.5;
+}
+
+.loading-panel {
+  place-items: center;
+  text-align: center;
 }
 
 .app-shell {
